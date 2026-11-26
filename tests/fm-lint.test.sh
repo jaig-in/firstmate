@@ -945,7 +945,7 @@ test_changed_flag_upgrades_when_lint_definition_changes() {
   fm_lint_stub_git "$fakebin"
   diff_file="$tmp/diff.nul"
   fm_lint_write_diff_file "$diff_file" "bin/fm-lint.sh" "README.md"
-  expected=$(find bin bin/backends tests -maxdepth 1 -type f -name '*.sh' ! -name '.*' -print | LC_ALL=C sort)
+  expected=$(cd "$ROOT" && { find bin bin/backends tests -maxdepth 1 -type f -name '*.sh' ! -name '.*' -print; printf 'bin/firstmate\n'; } | LC_ALL=C sort)
 
   listed=$(PATH="$fakebin:$PATH" CI=true GITHUB_ACTIONS=true \
     FM_TEST_GIT_BRANCH=feature FM_TEST_GIT_DIFF_FILE="$diff_file" \
@@ -996,7 +996,7 @@ test_changed_flag_upgrades_when_a_sourced_helper_changes() {
   fm_lint_stub_git "$fakebin"
   diff_file="$tmp/diff.nul"
   fm_lint_write_diff_file "$diff_file" "bin/fm-wake-lib.sh" "README.md"
-  expected=$(find bin bin/backends tests -maxdepth 1 -type f -name '*.sh' ! -name '.*' -print | LC_ALL=C sort)
+  expected=$(cd "$ROOT" && { find bin bin/backends tests -maxdepth 1 -type f -name '*.sh' ! -name '.*' -print; printf 'bin/firstmate\n'; } | LC_ALL=C sort)
 
   listed=$(PATH="$fakebin:$PATH" CI=true GITHUB_ACTIONS=true \
     FM_TEST_GIT_BRANCH=feature FM_TEST_GIT_DIFF_FILE="$diff_file" \
@@ -1015,7 +1015,7 @@ test_changed_flag_upgrades_when_a_sourced_helper_is_deleted() {
   fm_lint_stub_git "$fakebin"
   status_file="$tmp/name-status"
   fm_lint_write_name_status "$status_file" $'D\tbin/fm-wake-lib.sh' $'M\tREADME.md'
-  expected=$(find bin bin/backends tests -maxdepth 1 -type f -name '*.sh' ! -name '.*' -print | LC_ALL=C sort)
+  expected=$(cd "$ROOT" && { find bin bin/backends tests -maxdepth 1 -type f -name '*.sh' ! -name '.*' -print; printf 'bin/firstmate\n'; } | LC_ALL=C sort)
 
   listed=$(PATH="$fakebin:$PATH" CI=true GITHUB_ACTIONS=true \
     FM_TEST_GIT_BRANCH=feature FM_TEST_GIT_NAME_STATUS_FILE="$status_file" \
@@ -1035,7 +1035,7 @@ test_changed_flag_upgrades_when_a_sourced_helper_is_renamed() {
   status_file="$tmp/name-status"
   fm_lint_write_name_status "$status_file" \
     $'R100\tbin/fm-wake-lib.sh\tbin/fm-wake-lib-moved.sh'
-  expected=$(find bin bin/backends tests -maxdepth 1 -type f -name '*.sh' ! -name '.*' -print | LC_ALL=C sort)
+  expected=$(cd "$ROOT" && { find bin bin/backends tests -maxdepth 1 -type f -name '*.sh' ! -name '.*' -print; printf 'bin/firstmate\n'; } | LC_ALL=C sort)
 
   listed=$(PATH="$fakebin:$PATH" CI=true GITHUB_ACTIONS=true \
     FM_TEST_GIT_BRANCH=feature FM_TEST_GIT_NAME_STATUS_FILE="$status_file" \
@@ -1055,7 +1055,7 @@ test_changed_flag_upgrades_when_a_lint_definition_is_renamed() {
   status_file="$tmp/name-status"
   fm_lint_write_name_status "$status_file" \
     $'R100\tbin/fm-timeout-lib.sh\tbin/fm-timeout-lib-moved.sh' $'M\tREADME.md'
-  expected=$(find bin bin/backends tests -maxdepth 1 -type f -name '*.sh' ! -name '.*' -print | LC_ALL=C sort)
+  expected=$(cd "$ROOT" && { find bin bin/backends tests -maxdepth 1 -type f -name '*.sh' ! -name '.*' -print; printf 'bin/firstmate\n'; } | LC_ALL=C sort)
 
   listed=$(PATH="$fakebin:$PATH" CI=true GITHUB_ACTIONS=true \
     FM_TEST_GIT_BRANCH=feature FM_TEST_GIT_NAME_STATUS_FILE="$status_file" \
