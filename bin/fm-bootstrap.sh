@@ -1596,14 +1596,20 @@ detect_local_tools() {
 }
 
 treehouse_pool_report() {
-  local root=${TREEHOUSE_ROOT:-$HOME/.treehouse} state pool records slot repo slot_root identity created_at slot_leased lease_epoch age_days owner_live pool_has_owner pool_count=0 threshold=${FM_POOL_ORPHAN_DAYS:-30} duplicate duplicate_reported seen_pair i now
+  local root=${TREEHOUSE_ROOT:-$HOME/.treehouse} own_root own_glob=() state pool records slot repo slot_root identity created_at slot_leased lease_epoch age_days owner_live pool_has_owner pool_count=0 threshold=${FM_POOL_ORPHAN_DAYS:-30} duplicate duplicate_reported seen_pair i now
   local -a seen_repos=() seen_pools=()
-  [ -d "$root" ] && command -v jq >/dev/null 2>&1 || return 0
+  # A home's own in-home pool (a `firstmate init` home's <home>/worktrees, see
+  # fm_treehouse_spawn_root) is read too, wherever $root is.
+  own_root=$FM_HOME/worktrees
+  [ -d "$own_root/.treehouse" ] && own_glob=("$own_root"/.treehouse/*/treehouse-state.json)
+  { [ -d "$root" ] || [ "${#own_glob[@]}" -gt 0 ]; } && command -v jq >/dev/null 2>&1 || return 0
   case "$threshold" in ''|*[!0-9]*) threshold=30 ;; esac
   now=$(date +%s)
   records=$(mktemp "${TMPDIR:-/tmp}/fm-pool-records.XXXXXX") || return 0
   for state in "$root"/*/treehouse-state.json \
-               "$root"/fm-secondmate/*/.treehouse/*/treehouse-state.json; do
+               "$root"/fm-secondmate/*/.treehouse/*/treehouse-state.json \
+               "$root"/fm-home/*/.treehouse/*/treehouse-state.json \
+               ${own_glob[@]+"${own_glob[@]}"}; do
     [ -f "$state" ] || continue
     pool_count=$((pool_count + 1))
     pool=${state%/treehouse-state.json}
@@ -1636,8 +1642,10 @@ treehouse_pool_report() {
       if [ -n "$repo" ]; then
         identity=$(git -C "$slot" remote get-url origin 2>/dev/null) || identity=$repo
         [ -n "$identity" ] || identity=$repo
+        # A home-owned pool is per home by construction, so its origin
+        # matching another pool's is expected, never a duplicate clone.
         case "$pool" in
-          */fm-secondmate/*/.treehouse/*) ;;
+          */fm-secondmate/*/.treehouse/* | */fm-home/*/.treehouse/* | "$own_root"/.treehouse/*) ;;
           *)
             duplicate=0
             seen_pair=0

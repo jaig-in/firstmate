@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
-# Regression tests for which Treehouse pool a ship or scout spawn draws from.
+# Regression tests for which Treehouse pool a ship or scout spawn draws from
+# (bin/fm-wake-lib.sh's fm_treehouse_spawn_root).
 #
 # Treehouse names a pool from the repository basename and origin URL alone, so a
 # secondmate home's standalone clone of a project resolves to the same default
 # pool as the root home's clone, and that pool's slots are worktrees of the root
 # home's clone. A secondmate spawn that took one was refused at Claude trust
-# registration as "not a worktree of project". These tests drive the real spawn
-# path with a fake terminal that answers the typed `treehouse get` the way
-# Treehouse resolves pools: the default root hands out the shared pool's slot,
-# and an explicit --root grows a slot from the pane's clone under that root.
+# registration as "not a worktree of project". Every home now owns its pool: a
+# `firstmate init` home (.firstmate/) keeps its worker copies under itself,
+# beside its projects; an install-root or secondmate home keeps them outside
+# itself; and a root home that opts into the global pool keeps Treehouse's
+# default. These tests drive the real spawn path with a fake terminal that
+# answers the typed `treehouse get` the way Treehouse resolves pools: the
+# default root hands out the shared pool's slot, and an explicit --root grows a
+# slot from the pane's clone under that root.
 set -u
 
 # shellcheck source=tests/fixtures.sh
@@ -135,6 +140,34 @@ spawn_root_for() {  # <home>
     _ "$ROOT/bin/fm-wake-lib.sh" "$home"
 }
 
+# make_init_home <case-dir>: an org root holding a `firstmate init --org` style
+# home (.firstmate/, no instruction file) and one sibling project cloned from
+# the case origin.
+make_init_home() {  # <case-dir>
+  local case_dir=$1 org home
+  org="$case_dir/org"
+  home="$org/.firstmate"
+  fm_test_spawn_home "$home" claude
+  : > "$home/.fm-home"
+  printf '..\n' > "$home/config/projects-root"
+  git clone --quiet "file://$case_dir/origin.git" "$org/project"
+  printf -- '- project [local-only] - sibling project\n' > "$home/data/projects.md"
+  printf '{"project": "%s"}\n' "$(CDPATH='' cd -- "$org/project" && pwd -P)" > "$home/data/project-paths.json"
+}
+
+# run_init_spawn <case-dir> <id>: spawn from the init home in make_init_home.
+run_init_spawn() {  # <case-dir> <id>
+  local case_dir=$1 id=$2 home=$1/org/.firstmate
+  fm_test_spawn_brief "$home" "$id"
+  : > "$case_dir/treehouse.log"
+  rm -f "$case_dir/pane"
+  FM_FAKE_PANE_FILE="$case_dir/pane" \
+    FM_FAKE_TREEHOUSE_LOG="$case_dir/treehouse.log" \
+    FM_FAKE_DEFAULT_SLOT="$case_dir/treehouse/project-pool/1/project" \
+    fm_test_run_spawn "$home" "$case_dir/org/project" "$case_dir/fake/fakebin" \
+    "$id" "$case_dir/org/project" --scout
+}
+
 test_local_secondmate_pool_root_is_outside_the_home() {
   local case_dir mate home_real root slot dir
   case_dir="$TMP_ROOT/outside-home"
@@ -202,43 +235,147 @@ test_local_secondmate_spawns_from_its_own_clone_pool() {
   pass "a local secondmate spawn takes its slot from a pool of its own clone"
 }
 
-test_root_home_keeps_the_default_pool() {
-  local case_dir id out status main
+test_root_home_spawns_from_its_own_pool() {
+  local case_dir id out status main root wt home_real
   case_dir="$TMP_ROOT/root-home"
+  id='main-pool-own-s2'
+  make_pool_fakebin "$case_dir/fake" >/dev/null
+  make_main_home "$case_dir"
+  main="$case_dir/main-home"
+  printf '%s\n' '# firstmate supervisor contract' > "$main/AGENTS.md"
+  home_real=$(CDPATH='' cd -- "$main" && pwd -P)
+  root=$(spawn_root_for "$main")
+  case "$root" in
+    "$TREEHOUSE_ROOT/fm-home/"*) ;;
+    *) fail "a root home's pool root is not its own outside the home: $root" ;;
+  esac
+  case "$root" in
+    "$home_real"|"$home_real"/*) fail "a root home's pool root $root is inside the home" ;;
+  esac
+
+  out=$(run_pool_spawn "$case_dir" "$main" "$id")
+  status=$?
+  expect_code 0 "$status" "a root-home spawn should launch from its own pool"$'\n'"$out"
+  [ "$(cat "$case_dir/treehouse.log")" = "treehouse --root '$root' get" ] \
+    || fail "the root-home spawn did not root its pool in the home's own pool: $(cat "$case_dir/treehouse.log")"
+  wt=$(meta_worktree "$main" "$id")
+  case "$wt" in
+    "$root/"*) ;;
+    *) fail "the root-home spawn recorded a worktree outside its own pool: $wt" ;;
+  esac
+  [ "$(common_dir_of "$wt")" = "$(common_dir_of "$main/projects/project")" ] \
+    || fail "the root-home slot is not a worktree of the home's own clone"
+  pass "a root-home spawn takes its slot from a pool the home owns, outside the home"
+}
+
+test_global_pool_opt_in_keeps_the_default_pool() {
+  local case_dir id out status main own_root
+  case_dir="$TMP_ROOT/root-home-global"
   id='main-pool-default-s2'
   make_pool_fakebin "$case_dir/fake" >/dev/null
   make_main_home "$case_dir"
   main="$case_dir/main-home"
+  own_root=$(spawn_root_for "$main")
+  [ -n "$own_root" ] || fail "the home-owned root to compare against was empty"
+  : > "$main/config/treehouse-global-pool"
+  [ -z "$(spawn_root_for "$main")" ] || fail "the opt-in did not select Treehouse's default root"
 
   out=$(run_pool_spawn "$case_dir" "$main" "$id")
   status=$?
-  expect_code 0 "$status" "a root-home spawn should launch from the default pool"$'\n'"$out"
+  expect_code 0 "$status" "an opted-in root-home spawn should launch from the default pool"$'\n'"$out"
   [ "$(cat "$case_dir/treehouse.log")" = "treehouse get" ] \
-    || fail "the root-home spawn changed its pool command: $(cat "$case_dir/treehouse.log")"
+    || fail "the opted-in root-home spawn changed its pool command: $(cat "$case_dir/treehouse.log")"
   assert_grep "worktree=$case_dir/treehouse/project-pool/1/project" "$main/state/$id.meta" \
-    "the root-home spawn did not take the default pool's slot"
-  [ ! -e "$main/state/treehouse" ] || fail "the root-home spawn created a home-scoped pool root"
-  pass "a root-home spawn keeps Treehouse's default pool"
+    "the opted-in root-home spawn did not take the default pool's slot"
+  [ ! -e "$own_root" ] || fail "the opted-in root-home spawn created a home-owned pool root"
+  pass "a root home with config/treehouse-global-pool keeps Treehouse's default pool"
 }
 
-test_remote_seeded_home_keeps_the_default_pool() {
-  local case_dir id out status mate
+test_secondmate_refuses_the_global_pool_opt_in() {
+  local case_dir mate root status
+  case_dir="$TMP_ROOT/mate-global"
+  make_main_home "$case_dir"
+  make_mate_home "$case_dir" local
+  mate="$case_dir/mate-home"
+  : > "$mate/config/treehouse-global-pool"
+  status=0
+  root=$(spawn_root_for "$mate" 2> "$case_dir/err") || status=$?
+  [ "$status" -ne 0 ] || fail "a local secondmate accepted the global pool opt-in: $root"
+  [ -z "$root" ] || fail "a refused secondmate spawn root still printed: $root"
+  assert_contains "$(cat "$case_dir/err")" "treehouse-global-pool" "the refusal did not name the opt-in file"
+  pass "a local secondmate home refuses the global pool opt-in"
+}
+
+test_init_home_keeps_worker_copies_under_itself() {
+  local case_dir id out status home root wt org
+  case_dir="$TMP_ROOT/init-home"
+  id='init-pool-own-s4'
+  make_pool_fakebin "$case_dir/fake" >/dev/null
+  make_main_home "$case_dir"
+  make_init_home "$case_dir"
+  org="$case_dir/org"
+  home="$org/.firstmate"
+  root=$(spawn_root_for "$home")
+  [ "$root" = "$(CDPATH='' cd -- "$home" && pwd -P)/worktrees" ] \
+    || fail "an init home's pool root is not <home>/worktrees: $root"
+
+  out=$(run_init_spawn "$case_dir" "$id")
+  status=$?
+  expect_code 0 "$status" "an init-home spawn should launch from its own pool"$'\n'"$out"
+  [ "$(cat "$case_dir/treehouse.log")" = "treehouse --root '$root' get" ] \
+    || fail "the init-home spawn did not root its pool under the home: $(cat "$case_dir/treehouse.log")"
+  wt=$(meta_worktree "$home" "$id")
+  case "$wt" in
+    "$root/"*) ;;
+    *) fail "the init-home spawn recorded a worktree outside the home: $wt" ;;
+  esac
+  [ "$(common_dir_of "$wt")" = "$(common_dir_of "$org/project")" ] \
+    || fail "the init-home slot is not a worktree of the home's own project"
+  pass "a firstmate init home keeps its worker copies under the home, beside its projects"
+}
+
+test_init_home_with_instructions_keeps_its_pool_outside() {
+  local case_dir home root home_real
+  case_dir="$TMP_ROOT/init-home-instructions"
+  make_main_home "$case_dir"
+  make_init_home "$case_dir"
+  home="$case_dir/org/.firstmate"
+  printf '%s\n' '# instructions' > "$home/CLAUDE.md"
+  home_real=$(CDPATH='' cd -- "$home" && pwd -P)
+  root=$(spawn_root_for "$home")
+  case "$root" in
+    "$TREEHOUSE_ROOT/fm-home/"*) ;;
+    *) fail "an init home holding an instruction file did not move its pool outside: $root" ;;
+  esac
+  case "$root" in
+    "$home_real"|"$home_real"/*) fail "the pool root $root is still under a home holding CLAUDE.md" ;;
+  esac
+  pass "an init home holding an instruction file keeps its pool outside the home"
+}
+
+test_remote_seeded_home_spawns_from_its_own_pool() {
+  local case_dir id out status mate root wt
   case_dir="$TMP_ROOT/remote-mate"
-  id='remote-pool-default-s3'
+  id='remote-pool-own-s3'
   make_pool_fakebin "$case_dir/fake" >/dev/null
   make_main_home "$case_dir"
   make_mate_home "$case_dir" remote
   mate="$case_dir/mate-home"
+  root=$(spawn_root_for "$mate")
+  case "$root" in
+    "$TREEHOUSE_ROOT/fm-home/"*) ;;
+    *) fail "a remote-seeded home, the root home of its own machine, did not own its pool: $root" ;;
+  esac
 
   out=$(run_pool_spawn "$case_dir" "$mate" "$id")
   status=$?
-  [ "$(cat "$case_dir/treehouse.log")" = "treehouse get" ] \
-    || fail "a remote-seeded home, the root of its own machine, left the default pool: $(cat "$case_dir/treehouse.log")"
-  [ ! -e "$mate/state/treehouse" ] || fail "a remote-seeded home created a home-scoped pool root"
-  [ "$status" -ne 0 ] || fail "the shared default slot here belongs to another clone and must still be refused"
-  assert_contains "$out" "not a worktree of project" \
-    "a slot of another clone was not refused by the worktree-of-project check"
-  pass "a remote-seeded home keeps the default pool and the worktree-of-project check stays intact"
+  expect_code 0 "$status" "a remote-seeded home spawn should launch from its own pool"$'\n'"$out"
+  [ "$(cat "$case_dir/treehouse.log")" = "treehouse --root '$root' get" ] \
+    || fail "a remote-seeded home did not root its pool in its own pool: $(cat "$case_dir/treehouse.log")"
+  wt=$(meta_worktree "$mate" "$id")
+  [ "$(common_dir_of "$wt")" = "$(common_dir_of "$mate/projects/project")" ] \
+    || fail "the remote-seeded home's slot is not a worktree of its own clone"
+  pass "a remote-seeded home, the root of its own machine, spawns from a pool it owns"
 }
 
 test_relative_treehouse_root_is_ignored() {
@@ -281,7 +418,11 @@ test_local_secondmate_pool_root_is_outside_the_home
 test_relative_treehouse_root_is_ignored
 test_treehouse_root_under_the_home_is_refused
 test_local_secondmate_spawns_from_its_own_clone_pool
-test_root_home_keeps_the_default_pool
-test_remote_seeded_home_keeps_the_default_pool
+test_root_home_spawns_from_its_own_pool
+test_global_pool_opt_in_keeps_the_default_pool
+test_secondmate_refuses_the_global_pool_opt_in
+test_init_home_keeps_worker_copies_under_itself
+test_init_home_with_instructions_keeps_its_pool_outside
+test_remote_seeded_home_spawns_from_its_own_pool
 
 echo "# all fm-spawn-secondmate-pool tests passed"

@@ -2000,6 +2000,46 @@ JSON
   pass "bootstrap does not report a secondmate pool as a duplicate of the default pool"
 }
 
+test_treehouse_pool_report_reads_home_owned_pools() {
+  local case_dir home root fakebin clone_default clone_home clone_in origin out
+  case_dir="$TMP_ROOT/pool-report-home-owned"
+  home="$case_dir/org/.firstmate"
+  root="$case_dir/pools"
+  clone_default="$case_dir/default-clone"
+  clone_home="$case_dir/home-clone"
+  clone_in="$case_dir/in-home-clone"
+  origin="$case_dir/origin.git"
+  mkdir -p "$home/config" "$root/default-pool" "$root/fm-home/home-id/.treehouse/home-pool" \
+    "$home/worktrees/.treehouse/in-home-pool"
+  fakebin=$(make_fake_toolchain "$case_dir")
+  git init -q "$clone_default"
+  git -C "$clone_default" -c user.email=pool-test@example.invalid -c user.name=pool-test \
+    commit -q --allow-empty -m fixture
+  git init -q --bare "$origin"
+  git -C "$clone_default" remote add origin "$origin"
+  git -C "$clone_default" push -q -u origin HEAD
+  git clone -q "$origin" "$clone_home"
+  git clone -q "$origin" "$clone_in"
+  cat > "$root/default-pool/treehouse-state.json" <<JSON
+{"worktrees":[{"path":"$clone_default","created_at":"2020-01-01T00:00:00Z"}]}
+JSON
+  cat > "$root/fm-home/home-id/.treehouse/home-pool/treehouse-state.json" <<JSON
+{"worktrees":[{"path":"$clone_home","created_at":"2020-01-01T00:00:00Z"}]}
+JSON
+  cat > "$home/worktrees/.treehouse/in-home-pool/treehouse-state.json" <<JSON
+{"worktrees":[{"path":"$clone_in","created_at":"2020-01-01T00:00:00Z"}]}
+JSON
+  : > "$home/config/treehouse-pool-report"
+  out=$(PATH="$fakebin:$BASE_PATH" TREEHOUSE_ROOT="$root" \
+    FM_HOME="$home" FM_ROOT_OVERRIDE="$ROOT" FM_BOOTSTRAP_DETECT_ONLY=1 FM_BOOTSTRAP_NETWORK=skip \
+    FM_FAKE_TREEHOUSE_LEASE_HELP=1 "$ROOT/bin/fm-bootstrap.sh")
+  assert_contains "$out" "unowned slot older than 30d: $clone_home" "an fm-home pool was not read"
+  assert_contains "$out" "unowned slot older than 30d: $clone_in" "the home's own worktrees/ pool was not read"
+  assert_not_contains "$out" "duplicate-clone" \
+    "a home-owned pool sharing the default pool's origin was reported as a duplicate clone"
+  pass "bootstrap reports home-owned pools, including a home's own worktrees/, without calling them duplicates"
+}
+
 test_treehouse_pool_report_needs_its_flag() {
   local case_dir home root fakebin real_jq jq_log out baseline
   case_dir="$TMP_ROOT/pool-report-flag-absent"
@@ -2095,6 +2135,7 @@ test_record_hygiene_watcher_absent_flag_is_inert
 test_bootstrap_reporting
 test_treehouse_pool_report_is_read_only_and_classifies_pools
 test_treehouse_pool_report_skips_secondmate_duplicate_clone
+test_treehouse_pool_report_reads_home_owned_pools
 test_treehouse_pool_report_needs_its_flag
 test_absent_tool_cases_hide_a_real_install_in_the_base_path
 test_no_mistakes_min_version

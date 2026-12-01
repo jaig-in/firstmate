@@ -8,6 +8,7 @@ Start with the directory layout, then use the setting reference for the behavior
 | What you want to configure | Start here |
 | --- | --- |
 | Firstmate's code, private files, or project location | [FM_HOME](#fm_home) and [operational home layout](#operational-home-layout-and-state) |
+| Where worker copies of projects live | [Worker copy location](#worker-copy-location-configtreehouse-global-pool) |
 | Task windows and worker tools | [Runtime backend](#runtime-backend-configbackend--fm_backend) and [harness support](#harness-support) |
 | Worker permissions, accounts, or environment | [Codex approval review](#codex-automatic-approval-review), [Claude permission mode](#claude-permission-mode-configclaude-permission-mode), [Codex permission mode](#codex-permission-mode-configcodex-permission-mode), [persistent managed-policy failover](#persistent-managed-policy-failover), [worker account pin](#worker-account-pin-configclaude-account-configpi-account), [several Claude accounts](#several-claude-accounts-configclaude-accounts), [several Codex accounts](#several-codex-accounts-configcodex-accounts), [worker tool exclusions](#worker-tool-exclusions-configcrew-exclude-tools), [worker launch environment](#worker-launch-environment-configlaunch-env-allowlist), and its [Orca environment source](#orca-environment-source-configlaunch-env-tmux-session) |
 | Backlog, preferences, and memory | [Backlog backend](#backlog-backend-taskstoml--configbacklog-backend), [captain preferences](#captain-preferences-datacaptainmd--datacaptain-sharedmd), [external memory tiers](#external-memory-tiers-memory-layering-section), [record export](#record-export-configrecord-export-root), [startup memory budget](#startup-memory-budget-configstartup-memory-budget), and [stow guard](#stow-guard-configstow-guard) |
@@ -117,6 +118,8 @@ Each effective `FM_HOME` contains private operational directories.
 
 `config/` holds local gitignored operating choices, including explicit extension bindings under `config/extensions.d/`.
 
+`worktrees/`, in a `firstmate init` home only, holds the home's Treehouse pool of worker copies; [worker copy location](#worker-copy-location-configtreehouse-global-pool) owns where every other home keeps them.
+
 `projects/` holds local project clones.
 Firstmate reads these clones, but changes them only through the narrow guarded and concrete captain-approved exceptions in `AGENTS.md`.
 Untracked files and directories whose names begin with `scratchpad` are also gitignored, so temporary scratch does not make porcelain-based secondmate sync guards treat a home as dirty.
@@ -184,6 +187,7 @@ Inside a project-mode session the launch directory, including any mount nested i
 An entry the view cannot make read-only is not presented rather than shown writable, and an entry that failed to present is retried at the next sync.
 A project symlink is presented as the same symlink: one whose target resolves inside the launch directory reaches it through the view, so it is read-only unless the target is in the writable `.firstmate/` home, and one whose target resolves outside it reaches that real target, which is not part of the project and is not made read-only, including a project link inside a merged `bin/` or `docs/`.
 Git works normally at the launch path: a shim runs every git call against the real tree, so `git status` stays clean and no view file can be added or committed.
+Treehouse gets the same shim, because returning or leasing a worker copy writes a guard and worktree metadata under the project's `.git/worktrees/` directly rather than through git; cleanup and relaunch therefore work from the session while the project's own files stay read-only to everything else it runs.
 The real tree is readable at `$FM_LAUNCH_REAL`, and a concrete captain-approved project operation under hard rule 1 writes through `$FM_LAUNCH_REAL_RW`; both exist only inside the session.
 Workers must run from a multiplexer server started outside the session - a supervisor launched from the captain's own tmux, zellij, or Herdr pane already is - because a server started inside would hand workers the view; `bin/fm-view-lib.sh` makes a spawn refuse that case.
 A claude launch in either mode sets `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, because Claude keys auto-memory by working directory: in install mode every home launched from the install root would share one store, and in project mode a session would share it with plain sessions in the project. A Firstmate session keeps its memory in its home instead. A claude session started without the launcher is unchanged, and so is a crewmate or scout: its launch clears the variable, so a worker keeps Claude's default in its worktree whichever session started the multiplexer server. A claude secondmate is a Firstmate session in its own home, so its launch sets `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` explicitly, whichever session started the server.
@@ -1038,10 +1042,35 @@ With the flag present, registration records a degraded/train baseline and each p
 Without the flag, registration performs no baseline read, polls make no GitHub rollup or GitLab JSON, pipeline, or train reads, and the watcher ignores `degraded` and `ontrain` results while retaining the existing merged-PR wake.
 The flag is home-local, is not inherited by secondmate homes, and takes effect on the next check sweep.
 
+## Worker copy location (config/treehouse-global-pool)
+
+Every Treehouse-backed ship or scout takes its worker copy from a pool the dispatching home owns, so the copy is a linked worktree of that home's own clone of the project and lives with the home.
+[`bin/fm-wake-lib.sh`](../bin/fm-wake-lib.sh)'s `fm_treehouse_spawn_root` owns the choice, and [`bin/fm-spawn.sh`](../bin/fm-spawn.sh) passes it to Treehouse as `--root`, under which a slot sits at `<root>/.treehouse/<repo>-<hash>/<slot>/<repo>`.
+
+| Home | Pool root |
+| --- | --- |
+| A `firstmate init` home (a per-project or org `.firstmate/`) | `<home>/worktrees` |
+| An install-root home, or a remote secondmate home on its own machine | `${TREEHOUSE_ROOT:-$HOME/.treehouse}/fm-home/<home-id>` |
+| A local secondmate home | `${TREEHOUSE_ROOT:-$HOME/.treehouse}/fm-secondmate/<home-id>` |
+| A root home with `config/treehouse-global-pool` | Treehouse's own default root, shared by every clone of the project on the machine |
+
+A `.firstmate/` home's worker copies sit under the project or org root, beside its projects, so whatever that root applies to the trees beneath it - a direnv file that sets the forge token or git identity, say - reaches every worker copy too.
+The home's `.gitignore` ignores `worktrees/` with the rest of the home, so the project's own `git status` stays clean.
+In a per-project home the copies' ancestors include the project's primary checkout, so a harness that loads instruction files from a working directory's ancestors also sees the primary checkout's own `AGENTS.md` or `CLAUDE.md` beside the copy's.
+A home holding Firstmate's own `AGENTS.md` and `CLAUDE.md` keeps its pool outside itself, because such a harness would otherwise load the supervisor contract into every worker; a `.firstmate/` home holding an `AGENTS.md`, `CLAUDE.md`, `AGENTS.override.md`, `CLAUDE.local.md`, or `.claude/CLAUDE.md` takes the outside placement for the same reason.
+`<home-id>` is the git object id of the resolved home path, a relative `TREEHOUSE_ROOT` is ignored in favor of `$HOME/.treehouse`, and an outside root at or under the home is refused.
+
+The optional local, gitignored `config/treehouse-global-pool` presence flag keeps a root home on Treehouse's default pool, the placement before per-home pools.
+Only its presence is read, at each fresh spawn, and it is not inherited by secondmate homes; a local secondmate home that carries it refuses to spawn, because a default-pool slot is a worktree of another home's clone.
+
+A pool's state lives inside the pool, so cleanup, relaunch, parking, and `treehouse return` find a slot by its recorded path wherever it lives.
+Slots leased before a home's placement changed keep working until they are returned, and nothing deletes or moves them; returned slots stay in their old pool, which a home without the flag no longer draws from, and removing them is an explicit operator action such as `treehouse destroy`.
+From a [project-mode session](#launch-modes) Treehouse runs against the real tree through the view's Treehouse shim, so cleanup and relaunch work there for a copy in any pool.
+
 ## Treehouse pool report (config/treehouse-pool-report)
 
 The optional local, gitignored `config/treehouse-pool-report` presence flag opts this home into a read-only Treehouse pool hygiene report at bootstrap.
-With the flag present and the Treehouse state directory and `jq` available, bootstrap prints `TREEHOUSE_POOL_REPORT:` findings for pools with unavailable project paths, unowned slots older than `FM_POOL_ORPHAN_DAYS`, duplicate-origin project clones, and `project-*` or `scratch-project-*` pools without an active owner or lease; the `treehouse` executable is not required.
+With the flag present and the Treehouse state directory and `jq` available, bootstrap reads the default, `fm-secondmate`, and `fm-home` pools under it plus the home's own `worktrees/` pool (see [worker copy location](#worker-copy-location-configtreehouse-global-pool)) and prints `TREEHOUSE_POOL_REPORT:` findings for pools with unavailable project paths, unowned slots older than `FM_POOL_ORPHAN_DAYS`, duplicate-origin project clones, and `project-*` or `scratch-project-*` pools without an active owner or lease; the `treehouse` executable is not required.
 The report never changes a pool or slot; pruning or other pool cleanup remains an explicit operator action.
 With the file absent, bootstrap reads no Treehouse state and prints no pool report.
 Only the file's presence is read, at each bootstrap run.

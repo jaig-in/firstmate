@@ -366,11 +366,14 @@
 #   itself a linked worktree of the project repository still launches. A pane
 #   that never reaches an isolated worktree refuses at the end of that wait,
 #   naming the last path seen and why it was rejected.
-#   The root home acquires every task slot (the pane's `treehouse get` and the
-#   Herdr and t3code durable leases alike) from Treehouse's default pool; a
-#   local secondmate home passes `--root` so its slot comes from a pool outside
-#   the Firstmate home and is a worktree of that home's own clone, never
-#   another home's (bin/fm-wake-lib.sh's fm_treehouse_spawn_root owns the choice).
+#   Every task slot (the pane's `treehouse get` and the Herdr and t3code
+#   durable leases alike) comes from a pool the spawning home owns, through
+#   `treehouse --root`, so it is a worktree of that home's own clone, never
+#   another home's: a `firstmate init` home's pool sits in <home>/worktrees,
+#   beside its projects, and an install-root or secondmate home's sits outside
+#   the home. A root home with config/treehouse-global-pool keeps Treehouse's
+#   default pool instead (bin/fm-wake-lib.sh's fm_treehouse_spawn_root owns the
+#   choice). A relaunch reuses the recorded slot wherever it lives.
 #   That placement is proven only at launch. Every ship or scout therefore
 #   receives `FM_TASK_ID=<task-id>` before launch, on the same backend-specific
 #   environment channel as GOTMPDIR, and bin/fm-test-run.sh refuses to execute the
@@ -4388,7 +4391,7 @@ if [ "$RELAUNCH" -eq 0 ] && [ "$KIND" != secondmate ] &&
   SPAWN_TREEHOUSE_PROJECT_LOCK_HELD=1
 fi
 if [ "$RELAUNCH" -eq 0 ] && [ "$KIND" != secondmate ] && [ "$BACKEND" != orca ]; then
-  SPAWN_TREEHOUSE_ROOT=$(fm_treehouse_spawn_root "$FM_HOME") || {
+  SPAWN_TREEHOUSE_ROOT=$(fm_treehouse_spawn_root "$FM_HOME" "$CONFIG") || {
     echo "error: could not resolve which Treehouse pool this home's clone of $PROJ_ABS uses" >&2
     exit 1
   }

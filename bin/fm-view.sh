@@ -41,7 +41,11 @@
 #   everything else    the project's real entries, read-only
 # Git always runs against the REAL tree at the same path: a shim bound over the
 # git binary re-enters a nested namespace, so status stays clean and no view
-# file can be added. A keeper (the namespace's root process) re-syncs the view
+# file can be added. Treehouse, when installed, gets the same shim, because it
+# writes the per-worktree guard and metadata under the project's .git/worktrees/
+# itself rather than through git; so returning or leasing a worker copy works
+# from the session, while the project's own files stay read-only to everything
+# else the session runs. A keeper (the namespace's root process) re-syncs the view
 # every FM_VIEW_POLL seconds (default 2) so top-level entries created,
 # replaced, or removed outside the session appear here too; directory contents
 # are always live. Top-level names holding a tab or newline are not presented.
@@ -52,10 +56,10 @@
 # failed to detach still exposes the real tree underneath.
 # FM_VIEW_KEEP_LOG=1 keeps the keeper log beside the runtime dir.
 # FM_PROC_ROOT_OVERRIDE replaces /proc for the probe's AppArmor sysctl read.
-# The keeper's RUN, INSTALL, INSTALL_SRC, LAUNCH, REALRW, and GIT_REAL arrive
-# through the environment cmd_run sets, as does every path the git shim uses, so
-# the shim's text holds no path; the composed text names variables for the
-# reader to expand, never this shell.
+# The keeper's RUN, INSTALL, INSTALL_SRC, LAUNCH, REALRW, GIT_REAL, and
+# TREEHOUSE_REAL arrive through the environment cmd_run sets, as does every path
+# the git and Treehouse shims use, so neither shim's text holds a path; the
+# composed text names variables for the reader to expand, never this shell.
 # shellcheck disable=SC2153,SC2016
 set -eu
 
@@ -465,7 +469,7 @@ forward_wait() {
 
 keeper() {
   # Arguments arrive through the environment set by cmd_run.
-  local poller rc=0
+  local poller rc=0 shimmed
   mkdir -p "$RUN/state" "$RUN/rw" "$RUN/ro" "$RUN/install"
   : > "$RUN/git.real"
   # 1. Aliases of the REAL launch tree and install root, taken before the view
@@ -478,6 +482,17 @@ keeper() {
   # 2. The git shim over the real git binary (every exec of git in the view).
   mount --bind -- "$GIT_REAL" "$RUN/git.real"
   mount --bind -- "$RUN/git-shim" "$GIT_REAL"
+  # The same shim for Treehouse, when one is installed. Without it the session
+  # still runs; Treehouse's own writes under the project's .git then fail as
+  # read-only, which the warning names.
+  if [ -n "$TREEHOUSE_REAL" ]; then
+    shimmed=1
+    : > "$RUN/treehouse.real" || shimmed=0
+    [ "$shimmed" = 0 ] || mount --bind -- "$TREEHOUSE_REAL" "$RUN/treehouse.real" || shimmed=0
+    [ "$shimmed" = 0 ] || mount --bind -- "$RUN/treehouse-shim" "$TREEHOUSE_REAL" || shimmed=0
+    [ "$shimmed" = 1 ] ||
+      echo "fm-view: warning: could not shim treehouse; returning or leasing a worker copy of the launch project from this session will fail" >&2
+  fi
   # 3. The synthetic view root.
   mount -t tmpfs -o mode=0755,size=4m fm-view "$LAUNCH"
   mount -o remount,bind,ro -- "$LAUNCH"
@@ -489,7 +504,7 @@ keeper() {
   poller=$!
   # 4. The harness: back to the caller's uid, no capabilities.
   cd -- "$LAUNCH"
-  unset RUN INSTALL INSTALL_SRC LAUNCH REALRW GIT_REAL HOST_UID_KEEPER HOST_GID_KEEPER
+  unset RUN INSTALL INSTALL_SRC LAUNCH REALRW GIT_REAL TREEHOUSE_REAL HOST_UID_KEEPER HOST_GID_KEEPER
   forward_wait unshare --user --map-user="$FM_VIEW_UID" --map-group="$FM_VIEW_GID" -- "$@" || rc=$?
   kill "$poller" 2>/dev/null || true
   wait "$poller" 2>/dev/null || true
@@ -503,7 +518,8 @@ keeper() {
 cleanup_run() {
   local run=$1
   rm -f -- "$run/state/top" "$run/state/compose" "$run/state"/merged.* "$run/AGENTS.md" \
-    "$run"/AGENTS.md.* "$run/CLAUDE.md" "$run/git-shim" "$run/git.real"
+    "$run"/AGENTS.md.* "$run/CLAUDE.md" "$run/git-shim" "$run/git.real" \
+    "$run/treehouse-shim" "$run/treehouse.real"
   if [ -n "${FM_VIEW_KEEP_LOG:-}" ] && [ -s "$run/keeper.log" ]; then
     mv -- "$run/keeper.log" "$run.keeper.log"
   fi
@@ -512,7 +528,7 @@ cleanup_run() {
 }
 
 cmd_run() {
-  local install='' launch_dir='' reason git_real unshare_bin run rc=0
+  local install='' launch_dir='' reason git_real treehouse_real='' unshare_bin run rc=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --install) install=${2:-}; shift 2 || die "--install needs a value" ;;
@@ -529,6 +545,10 @@ cmd_run() {
   install=$(cd "$install" && pwd -P)
   launch_dir=$(cd "$launch_dir" && pwd -P)
   git_real=$(readlink -f -- "$(command -v git)") || die "git not found"
+  if command -v treehouse >/dev/null 2>&1; then
+    treehouse_real=$(readlink -f -- "$(command -v treehouse)") || treehouse_real=
+    [ -f "$treehouse_real" ] || treehouse_real=
+  fi
   unshare_bin=$(command -v unshare)
   # Absolute: the session's working directory is the view, not this one.
   run="$(cd "$(runtime_base)" && pwd -P)/firstmate-view.$$"
@@ -570,10 +590,33 @@ exec "$FM_VIEW_SHIM_UNSHARE" --user --map-root-user --mount -- /bin/sh -c '
 ' fm-view-git "$FM_VIEW_SHIM_TREE" "$FM_VIEW_SHIM_LAUNCH" "$FM_VIEW_SHIM_GIT" "$FM_VIEW_SHIM_GIT_PATH" "$cwd" "$@"
 SHIM
   chmod 755 "$run/git-shim"
+  # Treehouse's shim: the git shim's re-entry, also putting the real git and
+  # Treehouse back at their own paths, so Treehouse's git calls run directly.
+  cat > "$run/treehouse-shim" <<'SHIM'
+#!/bin/sh
+# fm-view treehouse shim: run the real treehouse with the REAL launch tree at its own path.
+case "" in
+  "$FM_VIEW_SHIM_UNSHARE" | "$FM_VIEW_SHIM_TREE" | "$FM_VIEW_SHIM_LAUNCH" | "$FM_VIEW_SHIM_GIT" | "$FM_VIEW_SHIM_GIT_PATH" | "$FM_VIEW_SHIM_TREEHOUSE" | "$FM_VIEW_SHIM_TREEHOUSE_PATH")
+    echo "fm-view: treehouse shim needs the view's environment, which this shell lost" >&2
+    exit 1
+    ;;
+esac
+cwd=$(pwd -P 2>/dev/null) || cwd=/
+exec "$FM_VIEW_SHIM_UNSHARE" --user --map-root-user --mount -- /bin/sh -c '
+  mount --rbind "$1" "$2" && mount --bind "$3" "$4" && mount --bind "$5" "$6" || { echo "fm-view: treehouse shim could not enter the real tree" >&2; exit 1; }
+  cd -- "$7" 2>/dev/null || true
+  shift 7
+  exec "$FM_VIEW_SHIM_UNSHARE" --user --map-user="$FM_VIEW_UID" --map-group="$FM_VIEW_GID" -- "$FM_VIEW_SHIM_TREEHOUSE_PATH" "$@"
+' fm-view-treehouse "$FM_VIEW_SHIM_TREE" "$FM_VIEW_SHIM_LAUNCH" "$FM_VIEW_SHIM_GIT" "$FM_VIEW_SHIM_GIT_PATH" \
+  "$FM_VIEW_SHIM_TREEHOUSE" "$FM_VIEW_SHIM_TREEHOUSE_PATH" "$cwd" "$@"
+SHIM
+  chmod 755 "$run/treehouse-shim"
   RUN=$run INSTALL=$install INSTALL_SRC=$run/install LAUNCH=$launch_dir REALRW=$run/rw GIT_REAL=$git_real \
+  TREEHOUSE_REAL=$treehouse_real \
   FM_VIEW_UID=$(id -u) FM_VIEW_GID=$(id -g) \
   FM_VIEW_SHIM_UNSHARE=$unshare_bin FM_VIEW_SHIM_TREE=$run/rw FM_VIEW_SHIM_LAUNCH=$launch_dir \
   FM_VIEW_SHIM_GIT=$run/git.real FM_VIEW_SHIM_GIT_PATH=$git_real \
+  FM_VIEW_SHIM_TREEHOUSE=$run/treehouse.real FM_VIEW_SHIM_TREEHOUSE_PATH=$treehouse_real \
   FM_VIEW=1 FM_VIEW_ROOT=$launch_dir FM_LAUNCH_REAL=$run/ro FM_LAUNCH_REAL_RW=$run/rw \
     forward_wait "$unshare_bin" --user --map-root-user --mount --propagation private -- "$0" __keeper "$@" || rc=$?
   trap - HUP INT TERM EXIT
