@@ -1198,6 +1198,7 @@ EOF
 
 # run_session_start_launched_with <home> <root> <path> <launch-dir> [VAR=value...]:
 # a launched session start carrying the launcher's extra exports.
+# FM_TEST_SESSION_START_ARG adds one flag, such as --reemit.
 run_session_start_launched_with() {
   local home=$1 root=$2 path=$3 launch_dir=$4
   shift 4
@@ -1206,7 +1207,7 @@ run_session_start_launched_with() {
     -u FM_LAUNCH_ROOT -u FM_LAUNCH_MODE -u FM_LAUNCH_NOTICE \
     FM_HOME="$home" FM_ROOT_OVERRIDE="$root" PATH="$path" \
     FM_LAUNCH_DIR="$launch_dir" "$@" \
-    "$SESSION_START"
+    bash -c 'exec "$0" ${FM_TEST_SESSION_START_ARG:-}' "$SESSION_START"
 }
 
 test_launch_context_org_launch_summarizes_projects() {
@@ -1278,6 +1279,48 @@ EOF
   assert_contains "$out" "delta, ... and 1 more" "the capped unregistered list did not name its remainder"
 
   pass "an org launch carries a bounded per-project summary and offers to register unregistered siblings"
+}
+
+# A re-emit must fit the hook output cap for a project or org launch too: the
+# instruction excerpt and the org summary are bulky sections, so each is a
+# pointer there while the launch identity lines stay inline.
+test_launch_context_reemit_points_to_the_excerpt_and_org_summary() {
+  local rec root home fakebin proj org out repo_root i
+  rec=$(new_world launch-reemit)
+  IFS='|' read -r root home fakebin <<EOF
+$rec
+EOF
+  make_fake_toolchain "$fakebin"
+  make_fake_ps_claude "$fakebin"
+
+  proj="${home%/home}/demo"
+  fm_git_init_commit "$proj"
+  repo_root=$(cd "$proj" && pwd -P)
+  for i in $(seq 1 50); do
+    printf 'LAUNCH_REEMIT_LINE %02d %s\n' "$i" "$(printf 'x%.0s' $(seq 1 400))"
+  done > "$proj/AGENTS.md"
+
+  out=$(run_session_start_launched_with "$home" "$root" "$fakebin:$BASE_PATH" "$repo_root" \
+    FM_TEST_SESSION_START_ARG=--reemit)
+  assert_contains "$out" "Working project: $repo_root" "a re-emit dropped the working project"
+  assert_not_contains "$out" "LAUNCH_REEMIT_LINE" "a re-emit inlined the instructions excerpt"
+  assert_contains "$out" "read $repo_root/AGENTS.md" "a re-emit did not point to the project's instructions"
+  [ "${#out}" -lt 10000 ] || fail "a project launch re-emit is ${#out} characters, over the hook output cap"
+
+  org="${home%/home}/org"
+  mkdir -p "$org"
+  org=$(cd "$org" && pwd -P)
+  printf '%s\n' "$org" > "$home/config/projects-root"
+  fm_git_init_commit "$org/alpha"
+  printf -- '- alpha [direct-PR] - alpha (added 2026-09-24)\n' > "$home/data/projects.md"
+
+  out=$(run_session_start_launched_with "$home" "$root" "$fakebin:$BASE_PATH" "$org" \
+    FM_LAUNCH_ROOT="$org" FM_TEST_SESSION_START_ARG=--reemit)
+  assert_contains "$out" "Org root: $org" "a re-emit dropped the org root"
+  assert_not_contains "$out" "- alpha [direct-PR]" "a re-emit inlined the org summary"
+  assert_contains "$out" "fm-projects.sh summary" "a re-emit did not say how to print the org summary"
+
+  pass "--reemit points to the launch instructions excerpt and org summary instead of printing them"
 }
 
 test_launch_context_view_lists_shadowed_entries_instead_of_excerpt() {
@@ -3719,6 +3762,7 @@ test_launch_context_unregistered_repo_names_registration_and_absent_instructions
 test_launch_context_uses_claude_md_when_agents_absent
 test_launch_context_org_launch_summarizes_projects
 test_launch_context_view_lists_shadowed_entries_instead_of_excerpt
+test_launch_context_reemit_points_to_the_excerpt_and_org_summary
 test_launch_context_excerpt_caps_long_lines
 test_launch_context_unreadable_registry_is_not_reported_unregistered
 test_launch_context_ignores_caller_git_env

@@ -246,7 +246,8 @@
 #             ordinary read-only path. A re-emit keeps the lock, wake queue,
 #             away posture, and network checks inline, and prints each bulky
 #             section - the supervision block, backlog, task meta, status tails,
-#             and CONTEXT files - as a one-line pointer to its file or command,
+#             CONTEXT files, the launch instructions excerpt, and the org project
+#             summary - as a one-line pointer to its file or command,
 #             so it fits under a harness's hook output cap (Claude: 10,000
 #             characters) instead of spilling to a saved file whose whole read
 #             would spend the room the compaction just freed. A short RE-EMIT
@@ -570,6 +571,11 @@ print_launch_context() {
 print_org_projects() {
   [ -n "$LAUNCH_ORG" ] || return 0
   subsection "ORG PROJECTS - derived at this session start (bin/fm-projects.sh summary)"
+  if [ "$REEMIT" -eq 1 ]; then
+    printf 'not reprinted in a context re-emit; when this turn needs it, run FM_HOME=%q %q summary\n' \
+      "$FM_HOME" "$SCRIPT_DIR/fm-projects.sh"
+    return 0
+  fi
   "$SCRIPT_DIR/fm-projects.sh" summary 2>&1 | while IFS= read -r line || [ -n "$line" ]; do
     fm_cap_line_var "$line"
     printf '  %s\n' "$FM_LINE_CAP_LINE"
@@ -585,6 +591,10 @@ print_launch_instructions_excerpt() {
   subsection "LAUNCH INSTRUCTIONS EXCERPT - $LAUNCH_INSTR (first 50 lines)"
   if [ ! -r "$LAUNCH_INSTR" ]; then
     printf '  (unreadable, so its instructions are not in this digest)\n'
+    return 0
+  fi
+  if [ "$REEMIT" -eq 1 ]; then
+    print_reemit_pointer "$LAUNCH_INSTR" "before work it governs"
     return 0
   fi
   extra=0
