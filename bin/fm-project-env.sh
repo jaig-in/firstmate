@@ -5,30 +5,26 @@
 # docs/configuration.md "Project environment" owns the operator contract.
 #
 # Usage:
-#   fm-project-env.sh check <project>
-#       Validate the declaration's grammar without resolving any value, and
-#       print one "<NAME> <source>" line per entry. Prints nothing and exits 0
-#       when the project declares nothing.
 #   fm-project-env.sh resolve <project> [--project-dir <dir>]
 #       Resolve every entry and print one "<NAME> <source>" line per entry,
 #       never a value; exit 1 with the library's diagnostic when any entry
 #       cannot be resolved. This is the dry run an operator uses after editing
 #       a declaration.
 #   fm-project-env.sh exports <project> [--project-dir <dir>]
-#       Print one POSIX `export NAME='value'` line per resolved entry, for
+#       Print one POSIX `export NAME='value'` line per resolved entry, then one
+#       `unset NAME` line per GitHub token name the declaration clears, for
 #       `eval` in the shell that runs a worker. It refuses when stdout is a
 #       terminal, so a value is never displayed; bin/fm-spawn.sh captures it
 #       in the worker's launch command and evaluates it there.
-#   fm-project-env.sh exec <project> [--project-dir <dir>] -- <command> [args...]
-#       Run one command with the project's environment exported, for example
-#       `fm-project-env.sh exec myapp -- gh pr create ...`.
 #   fm-project-env.sh exec-task <task-id> -- <command> [args...]
-#       The same, for the project recorded in state/<task-id>.meta.
+#       Run one command with the environment of the project recorded in
+#       state/<task-id>.meta exported; the merge watch runs its read this way.
 # <dir> defaults to the registered project's directory (bin/fm-projects-lib.sh
 # owns the resolution); it is only read by direnv and dotenv entries.
 # The configuration directory is FM_CONFIG_OVERRIDE when nonempty, otherwise
 # $FM_HOME/config, otherwise config/ under this checkout. A project with no
-# declaration runs exec unchanged, and exports prints nothing.
+# declaration runs exec-task unchanged, resolves to no entries, and exports
+# prints nothing.
 set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -43,7 +39,7 @@ DATA="${FM_DATA_OVERRIDE:-$FM_HOME/data}"
 # shellcheck source=bin/fm-projects-lib.sh
 . "$SCRIPT_DIR/fm-projects-lib.sh"
 
-usage() { sed -n '7,32s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+usage() { sed -n '7,27s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 
 [ "$#" -ge 1 ] || usage
 cmd=$1
@@ -73,10 +69,6 @@ elif [ "$cmd" != check ]; then
 fi
 
 case "$cmd" in
-  check)
-    [ "$#" -eq 0 ] || usage
-    fm_project_env_check "$CONFIG" "$project"
-    ;;
   resolve)
     [ "$#" -eq 0 ] || usage
     fm_project_env_load "$CONFIG" "$project" "$project_dir"
@@ -94,12 +86,9 @@ case "$cmd" in
       value=${kv#*=}
       printf "export %s='%s'\n" "$name" "${value//\'/\'\\\'\'}"
     done
-    ;;
-  exec)
-    [ "$#" -ge 2 ] && [ "$1" = -- ] || usage
-    shift
-    fm_project_env_apply "$CONFIG" "$project" "$project_dir"
-    exec "$@"
+    for name in $(fm_project_env_cleared_names); do
+      printf 'unset %s\n' "$name"
+    done
     ;;
   *) usage ;;
 esac

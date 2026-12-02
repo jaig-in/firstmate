@@ -2249,7 +2249,7 @@ Each line is one entry; blank lines and `#` comments are ignored.
 | `NAME=VALUE` | The literal rest of the line, with no quoting or expansion. |
 | `NAME from gh-account <host> <login>` | That stored `gh` login's token (`gh auth token --hostname <host> --user <login>`), read at use time; any ambient `GH_TOKEN` is ignored for the lookup. |
 | `NAME from direnv` | `NAME` as the project's own `.envrc` exports it (`direnv exec <project-clone> printenv NAME`), read at use time. |
-| `NAME from dotenv [<file>]` | `NAME`'s plain assignment in the project's own dotenv file, default `.env`, relative to the project clone; nothing in the file is executed or expanded. |
+| `NAME from dotenv` | `NAME`'s plain assignment in the project clone's own `.env`; nothing in the file is executed or expanded. |
 
 For example, a project whose PRs and git identity belong to another account:
 
@@ -2264,6 +2264,7 @@ GIT_COMMITTER_EMAIL=bot@example.com
 Prefer `from gh-account`, `from direnv`, or `from dotenv` over writing a token as a literal value, so the declaration holds no secret of its own.
 Reading the project's `.envrc` or `.env` is opt-in per variable: only a name the declaration lists is read, and `from direnv` runs the project's `.envrc` exactly as `direnv` would, so it needs `direnv allow` in the project clone first.
 Entries resolve in file order with the earlier ones already set, so a literal `GH_CONFIG_DIR` line selects the `gh` store a later `from gh-account` line reads.
+A declaration that sets any of `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, or `GITHUB_ENTERPRISE_TOKEN` owns all four: wherever it applies, the ones it does not set are cleared, so an ambient `GH_TOKEN`, which `gh` prefers, cannot override a declared `GITHUB_TOKEN`.
 [`bin/fm-project-env-lib.sh`](../bin/fm-project-env-lib.sh)'s header owns the exact grammar, including the names a declaration may not set, such as `PATH`, `HOME`, and every `FM_*` or `GIT_CONFIG*` name.
 Check a declaration after editing it with `bin/fm-project-env.sh resolve <project>`, which resolves every entry and prints the names and sources, never a value.
 
@@ -2271,23 +2272,25 @@ Check a declaration after editing it with `bin/fm-project-env.sh resolve <projec
 
 - Every ship and scout worker for the project, fresh or relaunched, starts with the declared variables, so its own `git push`, `gh`, and `gh-axi` use the project's account and its commits carry the declared identity.
 - Firstmate's own forge operations for the project's tasks read and act with it: PR registration and its merge watch (`bin/fm-pr-check.sh`), the merge (`bin/fm-pr-merge.sh`), the landed-work read during cleanup (`bin/fm-teardown.sh`), and the contributions observer (`bin/fm-contributions.sh`).
-- `bin/fm-project-env.sh exec <project> -- <command>` and `exec-task <task-id> -- <command>` run any other command, such as `bin/fm-pr-state.sh`, the same way.
+  The observer stores the project's name and clone path, never a value, in each contribution record, so it keeps reading a pull request with the project's account after the task is cleaned up, even for a clone outside `projects/`.
+  Its lookup counts against the observer's poll budget; one the budget cuts short leaves the records untouched, like any other read the budget refuses.
+- `bin/fm-project-env.sh exec-task <task-id> -- <command>` runs any other command for that task's project, such as `bin/fm-pr-state.sh`, the same way.
 
 The shared no-mistakes daemon serves every project from one machine-wide environment and takes no per-repository or per-run environment, so it cannot open a PR or watch CI with a project's account.
-A `no-mistakes` ship for a project with a declaration must therefore be registered [`pr=manual`](#pr-text-selection-dataprojectsmd-pr-token): no-mistakes still validates and pushes the branch, and the worker, which runs with the project environment, opens the PR and watches its checks itself.
-A spawn refuses such a ship when the project is not registered `pr=manual`.
+A `no-mistakes` ship for a project with a declaration and no `forge=` binding must therefore be registered [`pr=manual`](#pr-text-selection-dataprojectsmd-pr-token): no-mistakes still validates and pushes the branch, and the worker, which runs with the project environment, opens the PR and watches its checks itself.
+A spawn refuses such a ship, and `bin/fm-promote.sh --mode no-mistakes` refuses such a promotion, when the project is not registered `pr=manual`.
 The pipeline's push uses the daemon's own git transport, so the project's `origin` must be one that transport can push to, for example through an SSH host alias; `direct-PR` ships, where the worker pushes itself, have no such limit.
 
 ### Failures and secrecy
 
-A present declaration that is not a readable regular file, a malformed line, or an entry that does not resolve (no stored `gh` login for that account, a blocked `.envrc`, a missing dotenv file, or an empty value) stops the spawn, PR registration, or merge with a message naming the file, line, and variable, rather than falling back to the default account.
+A present declaration that is not a readable regular file, a malformed line, or an entry that does not resolve (no stored `gh` login for that account, a blocked `.envrc`, a missing `.env`, or an empty value) stops the spawn, PR registration, or merge with a message naming the file, line, and variable, rather than falling back to the default account.
 The merge watch stays silent on such a failure, like any other failed read, the cleanup read falls back to its content check, and the contributions observer records the URL as unobserved.
 
 Values are resolved when they are used and live only in the environments of the processes that need them.
 They are never written to task records, status lines, briefs, logs, or the worker's launch command, and never appear on a command line; the worker's shell resolves them itself as it starts.
 `backend=t3code` refuses a project with a declaration because T3 would need the values written into the worktree.
 The file is local to each home and not part of secondmate inherited configuration, so a secondmate home that serves the project declares it in its own `config/project-env/`.
-Regression coverage is in [`tests/fm-project-env.test.sh`](../tests/fm-project-env.test.sh) (grammar, worker launch, spawn refusals), with the PR registration and merge watch in [`tests/fm-pr-check-security.test.sh`](../tests/fm-pr-check-security.test.sh), the merge in [`tests/fm-pr-merge.test.sh`](../tests/fm-pr-merge.test.sh), and the cleanup read in [`tests/fm-teardown.test.sh`](../tests/fm-teardown.test.sh).
+Regression coverage is in [`tests/fm-project-env.test.sh`](../tests/fm-project-env.test.sh) (grammar, worker launch, spawn refusals), with the PR registration and merge watch in [`tests/fm-pr-check-security.test.sh`](../tests/fm-pr-check-security.test.sh), the merge in [`tests/fm-pr-merge.test.sh`](../tests/fm-pr-merge.test.sh), the cleanup read in [`tests/fm-teardown.test.sh`](../tests/fm-teardown.test.sh), and the contributions observer in [`tests/fm-contributions.test.sh`](../tests/fm-contributions.test.sh).
 
 ## Project capacity (config/project-capacity)
 

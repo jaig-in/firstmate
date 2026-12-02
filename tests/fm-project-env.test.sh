@@ -75,16 +75,36 @@ cli() {  # <case-dir> <args...>
     GH_TOKEN="$AMBIENT_TOKEN" PATH="$case_dir/bin:$PATH" bash "$CLI" "$@"
 }
 
+# Run a command the way a worker's shell does: evaluate the project's exports
+# over a shell that already holds the ambient token.
+run_in_project_env() {  # <case-dir> <project> <command...>
+  local case_dir=$1 project=$2 exports
+  shift 2
+  exports=$(cli "$case_dir" exports "$project") || return 1
+  (export GH_TOKEN="$AMBIENT_TOKEN"; eval "$exports"; "$@")
+}
+
 test_undeclared_project_keeps_the_ambient_environment() {
   local case_dir out status
   case_dir=$(make_home undeclared)
-  out=$(cli "$case_dir" check myapp 2>&1)
+  out=$(cli "$case_dir" resolve myapp 2>&1)
   status=$?
-  expect_code 0 "$status" "check of an undeclared project"
+  expect_code 0 "$status" "resolve of an undeclared project"
   assert_equals "" "$out" "an undeclared project should list no entries"
   # shellcheck disable=SC2016  # expanded by the command's own shell
-  out=$(cli "$case_dir" exec myapp -- sh -c 'printf %s "$GH_TOKEN"')
+  out=$(run_in_project_env "$case_dir" myapp sh -c 'printf %s "$GH_TOKEN"')
   assert_equals "$AMBIENT_TOKEN" "$out" "an undeclared project must run with the ambient account"
+
+  # A dot-named clone such as an org's .github repository declares nothing
+  # either, and its task's forge reads run on the ambient account.
+  mkdir -p "$case_dir/home/projects/.github"
+  out=$(cli "$case_dir" resolve .github 2>&1)
+  status=$?
+  expect_code 0 "$status" "resolve of an undeclared dot-named project: $out"
+  fm_write_meta "$case_dir/home/state/task-d1.meta" "kind=ship" "project=$case_dir/home/projects/.github"
+  # shellcheck disable=SC2016  # expanded by the command's own shell
+  out=$(cli "$case_dir" exec-task task-d1 -- sh -c 'printf %s "$GH_TOKEN"' 2>&1)
+  assert_equals "$AMBIENT_TOKEN" "$out" "an undeclared dot-named project's task must run with the ambient account"
   pass "a project with no declaration keeps the ambient environment"
 }
 
@@ -112,10 +132,24 @@ EOF
   done
 
   # shellcheck disable=SC2016  # expanded by the command's own shell
-  out=$(cli "$case_dir" exec myapp -- sh -c 'printf "%s|%s|%s|%s" "$GH_TOKEN" "$GIT_AUTHOR_NAME" "$API_KEY" "$DEPLOY_KEY"')
+  out=$(run_in_project_env "$case_dir" myapp sh -c 'printf "%s|%s|%s|%s" "$GH_TOKEN" "$GIT_AUTHOR_NAME" "$API_KEY" "$DEPLOY_KEY"')
   assert_equals "$PROJECT_TOKEN|Example Bot|$DOTENV_SECRET|$DIRENV_SECRET" "$out" \
-    "exec should run with every resolved value, the stored login's token replacing the ambient one"
+    "the exports should carry every resolved value, the stored login's token replacing the ambient one"
   pass "literal, gh-account, dotenv, and direnv entries resolve at use time without printing a value"
+}
+
+test_an_envrc_reading_stdin_does_not_drop_later_entries() {
+  local case_dir out
+  case_dir=$(make_home envrc-stdin)
+  printf '%s\n' 'DEPLOY_KEY from direnv' 'GH_TOKEN from gh-account github.com example-bot' \
+    > "$case_dir/home/config/project-env/myapp"
+  printf 'cat >/dev/null\nexport DEPLOY_KEY=%s\n' "$DIRENV_SECRET" > "$case_dir/home/projects/myapp/.envrc"
+  : > "$case_dir/home/projects/myapp/.envrc-allowed"
+  # shellcheck disable=SC2016  # expanded by the command's own shell
+  out=$(run_in_project_env "$case_dir" myapp sh -c 'printf "%s|%s" "$DEPLOY_KEY" "$GH_TOKEN"')
+  assert_equals "$DIRENV_SECRET|$PROJECT_TOKEN" "$out" \
+    "an .envrc that reads stdin must not swallow the declaration's later entries"
+  pass "a resolver reading stdin cannot consume the rest of the declaration"
 }
 
 test_exports_round_trip_through_posix_sh() {
@@ -138,9 +172,9 @@ test_malformed_or_unresolvable_declarations_refuse() {
   while IFS='|' read -r label decl; do
     rm -rf "$case_dir/home/config/project-env/myapp"
     printf '%b' "$decl" > "$case_dir/home/config/project-env/myapp"
-    out=$(cli "$case_dir" exec myapp -- sh -c 'echo RAN' 2>&1)
+    out=$(run_in_project_env "$case_dir" myapp sh -c 'echo RAN' 2>&1)
     status=$?
-    [ "$status" -ne 0 ] || fail "$label: exec should refuse, got: $out"
+    [ "$status" -ne 0 ] || fail "$label: exports should refuse, got: $out"
     assert_not_contains "$out" RAN "$label: the command must not run on a refused declaration"
     assert_not_contains "$out" "$PROJECT_TOKEN" "$label: a refusal must not print a value"
     assert_not_contains "$out" "$DOTENV_SECRET" "$label: a refusal must not print a value"
@@ -154,19 +188,19 @@ unknown source|GH_TOKEN from vault item\n
 empty literal|GH_TOKEN=\n
 no stored login|GH_TOKEN from gh-account github.com someone-else\n
 malformed gh-account|GH_TOKEN from gh-account github.com\n
-dotenv escapes the project|API_KEY from dotenv ../.env\n
+dotenv names another file|API_KEY from dotenv ../.env\n
 dotenv lacks the name|MISSING from dotenv\n
 blocked envrc|GH_TOKEN from direnv\n
 EOF
   rm -f "$case_dir/home/config/project-env/myapp"
   mkdir "$case_dir/home/config/project-env/myapp"
-  out=$(cli "$case_dir" exec myapp -- sh -c 'echo RAN' 2>&1)
+  out=$(run_in_project_env "$case_dir" myapp sh -c 'echo RAN' 2>&1)
   status=$?
   [ "$status" -ne 0 ] || fail "a declaration that is a directory should refuse, got: $out"
   rmdir "$case_dir/home/config/project-env/myapp"
   printf 'GH_TOKEN=a\n' > "$case_dir/real-declaration"
   ln -s "$case_dir/real-declaration" "$case_dir/home/config/project-env/myapp"
-  out=$(cli "$case_dir" exec myapp -- sh -c 'echo RAN' 2>&1)
+  out=$(run_in_project_env "$case_dir" myapp sh -c 'echo RAN' 2>&1)
   status=$?
   [ "$status" -ne 0 ] || fail "a symlinked declaration should refuse, got: $out"
   assert_not_contains "$out" RAN "a symlinked declaration must not run the command"
@@ -316,11 +350,68 @@ test_aliased_project_uses_the_registered_name() {
   pass "a project registered under another name than its directory is keyed by the registered name"
 }
 
+# A declared GITHUB_TOKEN must be the token gh uses even when the caller holds
+# an ambient GH_TOKEN, which gh would otherwise prefer (gh's documented order:
+# GH_TOKEN before GITHUB_TOKEN). The oracle is that precedence, not this code.
+test_declared_token_displaces_competing_ambient_tokens() {
+  local case_dir out
+  case_dir=$(make_home token-precedence)
+  printf 'GITHUB_TOKEN=%s\n' "$PROJECT_TOKEN" > "$case_dir/home/config/project-env/myapp"
+  # shellcheck disable=SC2016  # expanded by the command's own shell
+  out=$(run_in_project_env "$case_dir" myapp sh -c 'printf "%s|%s" "${GH_TOKEN-unset}" "${GITHUB_TOKEN-unset}"')
+  assert_equals "unset|$PROJECT_TOKEN" "$out" "the exports must clear an ambient GH_TOKEN that would shadow the declared GITHUB_TOKEN"
+  fm_write_meta "$case_dir/home/state/task-t1.meta" "kind=ship" "project=$case_dir/home/projects/myapp"
+  # shellcheck disable=SC2016  # expanded by the command's own shell
+  out=$(cli "$case_dir" exec-task task-t1 -- sh -c 'printf "%s|%s" "${GH_TOKEN-unset}" "${GITHUB_TOKEN-unset}"')
+  assert_equals "unset|$PROJECT_TOKEN" "$out" "an in-process apply must clear an ambient GH_TOKEN that would shadow the declared GITHUB_TOKEN"
+  printf 'GIT_AUTHOR_NAME=Example Bot\n' > "$case_dir/home/config/project-env/myapp"
+  # shellcheck disable=SC2016  # expanded by the command's own shell
+  out=$(cli "$case_dir" exec-task task-t1 -- sh -c 'printf "%s" "${GH_TOKEN-unset}"')
+  assert_equals "$AMBIENT_TOKEN" "$out" "a declaration that sets no token name must leave the ambient token alone"
+  pass "a declared GitHub token clears the competing ambient token names gh would prefer"
+}
+
+# Promoting a scout to a no-mistakes ship is the other way to start a pipeline
+# ship, so it carries spawn's pr=manual refusal for a declared project.
+test_promotion_refuses_a_pipeline_ship_that_would_publish_with_the_default_account() {
+  local case_dir home id=task-p1 out status content
+  case_dir=$(make_home promote)
+  home="$case_dir/home"
+  printf 'GH_TOKEN from gh-account github.com example-bot\n' > "$home/config/project-env/myapp"
+  promote_case() {  # <registry-line>
+    rm -rf "$home/data/$id"
+    printf '%s\n' "$1" > "$home/data/projects.md"
+    printf 'window=fm-%s\nkind=scout\nworktree=/tmp/wt\nproject=%s\n' "$id" "$home/projects/myapp" > "$home/state/$id.meta"
+    FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" myapp --scout >/dev/null 2>&1 || fail "scout brief generation should succeed"
+    content=$(cat "$home/data/$id/brief.md")
+    content=${content//'{TASK}'/Fix it.}
+    content=${content//'{FIRSTMATE_SPEC}'/Carry over only the fix.}
+    printf '%s\n' "$content" > "$home/data/$id/brief.md"
+    FM_HOME="$home" FM_STATE_OVERRIDE="$home/state" FM_CONFIG_OVERRIDE="$home/config" PATH="$case_dir/bin:$PATH" \
+      "$ROOT/bin/fm-promote.sh" "$id" --mode no-mistakes --yolo off 2>&1
+  }
+  mkdir -p "$home/data"
+  out=$(promote_case '- myapp [no-mistakes] - fixture (added 2026-01-01)')
+  status=$?
+  [ "$status" -ne 0 ] || fail "a no-mistakes promotion for a declared project registered pr=auto should refuse: $out"
+  assert_contains "$out" "pr=manual" "the refusal should name the registration that fixes it"
+  assert_grep 'kind=scout' "$home/state/$id.meta" "a refused promotion must leave the task a scout"
+  out=$(promote_case '- myapp [no-mistakes pr=manual] - fixture (added 2026-01-01)')
+  expect_code 0 "$?" "a no-mistakes promotion for a declared project registered pr=manual should succeed: $out"
+  rm "$home/config/project-env/myapp"
+  out=$(promote_case '- myapp [no-mistakes] - fixture (added 2026-01-01)')
+  expect_code 0 "$?" "an undeclared project's no-mistakes promotion is unchanged: $out"
+  pass "promotion refuses a no-mistakes ship for a declared project unless it is registered pr=manual"
+}
+
 test_undeclared_project_keeps_the_ambient_environment
 test_every_source_resolves_and_values_stay_out_of_output
+test_an_envrc_reading_stdin_does_not_drop_later_entries
 test_exports_round_trip_through_posix_sh
 test_malformed_or_unresolvable_declarations_refuse
 test_merge_watch_reads_with_the_project_account
 test_worker_starts_with_the_project_account
 test_spawn_refuses_before_creating_anything
 test_aliased_project_uses_the_registered_name
+test_declared_token_displaces_competing_ambient_tokens
+test_promotion_refuses_a_pipeline_ship_that_would_publish_with_the_default_account
