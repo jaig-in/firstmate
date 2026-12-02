@@ -25,6 +25,9 @@ Replace it with an Ubuntu timing-artifact maximum at the next CI refresh; this i
 
 `tests/fm-project-local.test.sh` and `tests/fm-view.test.sh` were introduced on the Project Local branch, which none of the CI runs behind the committed table covered, so `tests/fm-test-ci-timings.tsv` carries provisional local serial measurements for them - 11403 ms measured on 2026-09-17 and 13335 ms measured on 2026-09-24 - until the next CI refresh replaces them with Ubuntu timing-artifact maxima.
 
+The 2026-12-01 `tests/fm-project-env.test.sh` serial hint is a provisional local measurement of 7679 ms, the slowest of four successful `bin/fm-test-run.sh tests/fm-project-env.test.sh` samples (6822-7679 ms) on a Linux x86_64 host, collected separately from coverage and lint checks.
+Replace it with an Ubuntu timing-artifact maximum at the next CI refresh; this is not whole-shard CI timing evidence.
+
 ## Parallel lanes
 
 The two parallel lanes use longest-processing-time assignment over the committed hints.
