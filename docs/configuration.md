@@ -2236,7 +2236,7 @@ Per-machine Cursor `cli-config.json` attribution-off is not this contract: it do
 ## Project environment (config/project-env)
 
 The optional local, gitignored `config/project-env/<project>` file declares the login and git identity Firstmate uses for one registered project, so a project that belongs to another GitHub account works without a machine-wide `gh auth switch` that would break every other project.
-`<project>` is the registered project name, the clone directory's basename in `data/projects.md`.
+`<project>` is the registered project name in `data/projects.md`, which a project registered by path in `data/project-paths.json` need not share with its directory.
 Without the file nothing changes: workers and forge operations use the ambient environment and the default `gh` account, as before.
 
 ### Declaration format

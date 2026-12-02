@@ -4395,12 +4395,12 @@ SPAWN_PROJECT_ENV=0
 SPAWN_PROJECT_ENV_CONFIG=
 if [ "$KIND" != secondmate ]; then
   spawn_project_env_status=0
-  fm_project_env_declared "$CONFIG" "$(basename "$PROJ_ABS")" || spawn_project_env_status=$?
+  fm_project_env_declared "$CONFIG" "$PROJ_NAME" || spawn_project_env_status=$?
   case "$spawn_project_env_status" in
     0) SPAWN_PROJECT_ENV=1 ;;
     1) ;;
     *)
-      echo "error: spawn refused: the project environment declaration for $(basename "$PROJ_ABS") is unusable (see above); docs/configuration.md \"Project environment\"" >&2
+      echo "error: spawn refused: the project environment declaration for $PROJ_NAME is unusable (see above); docs/configuration.md \"Project environment\"" >&2
       exit 1
       ;;
   esac
@@ -4408,11 +4408,11 @@ if [ "$KIND" != secondmate ]; then
     # The worker's shell starts in its own worktree, so it gets an absolute path.
     SPAWN_PROJECT_ENV_CONFIG=$(cd "$CONFIG" && pwd -P) || exit 1
     if [ "$BACKEND" = t3code ]; then
-      echo "error: backend=t3code cannot apply the project environment for $(basename "$PROJ_ABS") because T3 starts the agent with its provider instance's environment and would need the values written into the worktree; choose another backend" >&2
+      echo "error: backend=t3code cannot apply the project environment for $PROJ_NAME because T3 starts the agent with its provider instance's environment and would need the values written into the worktree; choose another backend" >&2
       exit 1
     fi
-    if ! (fm_project_env_load "$CONFIG" "$(basename "$PROJ_ABS")" "$PROJ_ABS"); then
-      echo "error: spawn refused: $ID's project $(basename "$PROJ_ABS") declares a project environment that does not resolve; fix it (bin/fm-project-env.sh resolve $(basename "$PROJ_ABS")) and spawn again" >&2
+    if ! (fm_project_env_load "$CONFIG" "$PROJ_NAME" "$PROJ_ABS"); then
+      echo "error: spawn refused: $ID's project $PROJ_NAME declares a project environment that does not resolve; fix it (bin/fm-project-env.sh resolve $PROJ_NAME) and spawn again" >&2
       exit 1
     fi
   fi
@@ -8075,7 +8075,7 @@ fi
 # launch text, meta, or the invoking process; a resolution failure stops the
 # launch before the agent starts rather than running it on the default account.
 if [ "$SPAWN_PROJECT_ENV" = 1 ]; then
-  LAUNCH="fm_project_env_exports=\$(FM_CONFIG_OVERRIDE=$(shell_quote "$SPAWN_PROJECT_ENV_CONFIG") $(shell_quote "$FM_ROOT/bin/fm-project-env.sh") exports $(shell_quote "$(basename "$PROJ_ABS")") --project-dir $(shell_quote "$PROJ_ABS")) || { echo 'error: the project environment did not resolve; refusing worker launch' >&2; return 1 2>/dev/null || exit 1; }; eval \"\$fm_project_env_exports\"; unset fm_project_env_exports; $LAUNCH"
+  LAUNCH="fm_project_env_exports=\$(FM_CONFIG_OVERRIDE=$(shell_quote "$SPAWN_PROJECT_ENV_CONFIG") $(shell_quote "$FM_ROOT/bin/fm-project-env.sh") exports $(shell_quote "$PROJ_NAME") --project-dir $(shell_quote "$PROJ_ABS")) || { echo 'error: the project environment did not resolve; refusing worker launch' >&2; return 1 2>/dev/null || exit 1; }; eval \"\$fm_project_env_exports\"; unset fm_project_env_exports; $LAUNCH"
 fi
 LAUNCH="export FM_TASK_INBOX=$(shell_quote "$STATE_REAL/$ID.inbox"); $LAUNCH"
 LAUNCH="export COMPACT_ADVISER_DISABLE=1; $LAUNCH"

@@ -24,8 +24,8 @@
 #       `fm-project-env.sh exec myapp -- gh pr create ...`.
 #   fm-project-env.sh exec-task <task-id> -- <command> [args...]
 #       The same, for the project recorded in state/<task-id>.meta.
-# <dir> defaults to the registered clone, $FM_HOME/projects/<project>
-# (FM_PROJECTS_OVERRIDE when set); it is only read by direnv and dotenv entries.
+# <dir> defaults to the registered project's directory (bin/fm-projects-lib.sh
+# owns the resolution); it is only read by direnv and dotenv entries.
 # The configuration directory is FM_CONFIG_OVERRIDE when nonempty, otherwise
 # $FM_HOME/config, otherwise config/ under this checkout. A project with no
 # declaration runs exec unchanged, and exports prints nothing.
@@ -36,10 +36,12 @@ FM_ROOT="${FM_ROOT_OVERRIDE:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 FM_HOME="${FM_HOME:-${FM_ROOT_OVERRIDE:-$FM_ROOT}}"
 CONFIG="${FM_CONFIG_OVERRIDE:-$FM_HOME/config}"
 STATE="${FM_STATE_OVERRIDE:-$FM_HOME/state}"
-PROJECTS="${FM_PROJECTS_OVERRIDE:-$FM_HOME/projects}"
+DATA="${FM_DATA_OVERRIDE:-$FM_HOME/data}"
 
 # shellcheck source=bin/fm-project-env-lib.sh
 . "$SCRIPT_DIR/fm-project-env-lib.sh"
+# shellcheck source=bin/fm-projects-lib.sh
+. "$SCRIPT_DIR/fm-projects-lib.sh"
 
 usage() { sed -n '7,32s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 
@@ -62,10 +64,12 @@ fi
 project=$1
 shift
 fm_project_env_name_valid "$project" || { echo "error: invalid project name: $project" >&2; exit 2; }
-project_dir="$PROJECTS/$project"
+project_dir=
 if [ "$#" -ge 2 ] && [ "$1" = --project-dir ]; then
   project_dir=$2
   shift 2
+elif [ "$cmd" != check ]; then
+  project_dir=$(fm_project_sync_candidate "$FM_HOME" "$CONFIG" "$DATA" "$project") || exit 1
 fi
 
 case "$cmd" in

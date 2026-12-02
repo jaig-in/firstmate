@@ -4,8 +4,9 @@
 # that project, declared once per project in the home's private configuration.
 #
 # Declaration: config/project-env/<project>, where <project> is the registered
-# project name (the clone directory's basename, as bin/fm-project-mode.sh reads
-# data/projects.md). An absent file means no declaration and leaves every
+# project name (the one data/projects.md lists, which spawn records as
+# project_name= and which a path-registered project need not share with its
+# directory). An absent file means no declaration and leaves every
 # operation on the ambient environment exactly as before. A present path must
 # be a readable regular file; anything else (a directory, a symlink, an
 # unreadable file) refuses instead of silently falling back to the default
@@ -61,8 +62,10 @@
 #   fm_project_env_apply <config> <project> <project-dir>   load, then export
 #   fm_project_env_load_task <config> <state> <task-id>
 #                                               load the declaration of the project
-#                                               recorded in state/<task-id>.meta; a task
-#                                               with no readable meta or project=, or a
+#                                               recorded in state/<task-id>.meta, keyed by
+#                                               project_name= (the project= basename for a
+#                                               record without one); a task with no
+#                                               readable meta or project=, or a
 #                                               secondmate, loads nothing
 #   fm_project_env_apply_task <config> <state> <task-id>    load_task, then export
 # bin/fm-project-env.sh is the command-line surface over this library.
@@ -342,13 +345,14 @@ fm_project_env_apply() {  # <config> <project> <project-dir>
 }
 
 fm_project_env_load_task() {  # <config> <state> <task-id>
-  local meta="$2/$3.meta" project
+  local meta="$2/$3.meta" project name
   FM_PROJECT_ENV=()
   [ -f "$meta" ] && [ ! -L "$meta" ] && [ -r "$meta" ] || return 0
   [ "$(sed -n 's/^kind=//p' "$meta" | tail -n 1)" != secondmate ] || return 0
   project=$(sed -n 's/^project=//p' "$meta" | tail -n 1)
   [ -n "$project" ] || return 0
-  fm_project_env_load "$1" "$(basename "$project")" "$project"
+  name=$(sed -n 's/^project_name=//p' "$meta" | tail -n 1)
+  fm_project_env_load "$1" "${name:-$(basename "$project")}" "$project"
 }
 
 fm_project_env_apply_task() {  # <config> <state> <task-id>

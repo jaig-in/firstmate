@@ -282,6 +282,40 @@ test_spawn_refuses_before_creating_anything() {
   pass "spawn refuses an unresolvable declaration, and a pipeline ship that would publish with the default account"
 }
 
+# A project registered under a name its directory does not share
+# (data/project-paths.json): the declaration, like every other registry lookup,
+# is keyed by that registered name, so keying it by the directory would silently
+# leave the project on the default account.
+test_aliased_project_uses_the_registered_name() {
+  local out status seen url=https://github.com/example-org/myapp/pull/7
+  make_spawn_case aliased task-n1
+  mv "$PROJ_DIR" "$CASE_DIR/checkout-dir"
+  PROJ_DIR="$CASE_DIR/checkout-dir"
+  git -C "$PROJ_DIR" worktree repair "$WT_DIR" >/dev/null 2>&1 || fail "could not repair the moved fixture's worktree"
+  printf '{"myapp":"%s"}\n' "$PROJ_DIR" > "$HOME_DIR/data/project-paths.json"
+
+  out=$(run_spawn task-n1 myapp --mode direct-PR --yolo off)
+  status=$?
+  expect_code 0 "$status" "a spawn by registered alias should succeed: $out"
+  seen=$(launched_agent_view) || fail "the emitted launch failed to run"
+  assert_equals "$PROJECT_TOKEN|Example Bot" "$seen" \
+    "a worker for an aliased project must start with the alias's declared account"
+  assert_token_recorded_nowhere "aliased launch" "$out"
+
+  out=$(FM_HOME="$HOME_DIR" FM_CONFIG_OVERRIDE='' FM_STATE_OVERRIDE='' GH_TOKEN="$AMBIENT_TOKEN" \
+    PATH="$FAKEBIN_DIR:$PATH" bash "$CLI" exec-task task-n1 -- bash "$ROOT/bin/fm-pr-poll.sh" --validated \
+    github "$url" github.com example-org/myapp 7)
+  assert_equals merged "$out" "an aliased task's merge watch must read with the alias's declared account"
+
+  printf 'API_KEY from dotenv\n' > "$HOME_DIR/config/project-env/myapp"
+  printf 'API_KEY=%s\n' "$DOTENV_SECRET" > "$PROJ_DIR/.env"
+  out=$(FM_HOME="$HOME_DIR" FM_CONFIG_OVERRIDE='' FM_DATA_OVERRIDE='' FM_PROJECTS_OVERRIDE='' \
+    PATH="$FAKEBIN_DIR:$PATH" bash "$CLI" resolve myapp 2>&1)
+  status=$?
+  expect_code 0 "$status" "resolve without --project-dir should read the aliased project's directory: $out"
+  pass "a project registered under another name than its directory is keyed by the registered name"
+}
+
 test_undeclared_project_keeps_the_ambient_environment
 test_every_source_resolves_and_values_stay_out_of_output
 test_exports_round_trip_through_posix_sh
@@ -289,3 +323,4 @@ test_malformed_or_unresolvable_declarations_refuse
 test_merge_watch_reads_with_the_project_account
 test_worker_starts_with_the_project_account
 test_spawn_refuses_before_creating_anything
+test_aliased_project_uses_the_registered_name
