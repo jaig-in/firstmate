@@ -1,0 +1,13 @@
+== fm-pr-merge: test_project_env_account_performs_the_merge test_project_env_unresolvable_refuses_the_merge
+ok - fm-pr-merge reads and merges a declared project's PR with that project's account
+ok - fm-pr-merge refuses a declared project whose environment does not resolve instead of merging with the default account
+exit=0
+== fm-teardown: test_project_env_account_reads_the_merged_pr
+ok - teardown reads a declared project's merged PR with that project's account
+exit=0
+== fm-pr-check-security: test_project_env_account_registers_and_watches
+ok - registration and the merge watch read a declared project's PR with that project's account
+exit=0
+== fm-contributions: test_project_account_survives_teardown
+ok - a torn-down task's contribution keeps its project's account
+exit=0

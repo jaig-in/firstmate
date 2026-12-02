@@ -1,0 +1,9 @@
+ok - a project with no declaration keeps the ambient environment
+ok - literal, gh-account, dotenv, and direnv entries resolve at use time without printing a value
+ok - a resolver reading stdin cannot consume the rest of the declaration
+ok - exports quotes literal values so POSIX sh evaluates them unchanged
+ok - a malformed, unusable, or unresolvable declaration refuses instead of using the default account
+ok - the merge watch reads a declared project's PR with that project's account
+ok - a worker for a declared project starts with its account, and the token is recorded nowhere
+ok - spawn refuses an unresolvable declaration, and a pipeline ship that would publish with the default account
+bash tests/fm-project-env.test.sh  2.84s user 1.25s system 56% cpu 7.303 total

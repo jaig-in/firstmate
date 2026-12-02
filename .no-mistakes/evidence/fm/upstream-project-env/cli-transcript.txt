@@ -1,0 +1,50 @@
+### 1. operator dry run: resolve prints names and sources only
+$ bin/fm-project-env.sh resolve acme
+GIT_AUTHOR_NAME literal
+GIT_AUTHOR_EMAIL literal
+DEPLOY_KEY direnv
+GH_TOKEN gh-account
+API_SECRET dotenv
+[exit 0]
+
+### 2. merge-watch path: exec-task runs a forge read as the project's account (ambient GH_TOKEN=default)
+$ bin/fm-project-env.sh exec-task t1-acme -- gh api user
+proj-bot
+[exit 0]
+$ bin/fm-project-env.sh exec-task t1-acme -- sh -c echo "author=$GIT_AUTHOR_NAME <$GIT_AUTHOR_EMAIL>"; [ -n "$DEPLOY_KEY" ] && [ -n "$API_SECRET" ] && echo "direnv+dotenv values present"
+author=Proj Bot <bot@example.invalid>
+direnv+dotenv values present
+[exit 0]
+
+### 3. undeclared project keeps the ambient account
+$ bin/fm-project-env.sh exec-task t2-plain -- gh api user
+default-user
+[exit 0]
+$ bin/fm-project-env.sh resolve plain
+[exit 0]
+
+### 4. exports refuses a terminal; captured exports evaluated in a worker-like shell
+error: exports prints secret values; capture it for eval instead of displaying it (use resolve to test a declaration)
+zsh:1: bad pattern: [exit
+$ sh -c ex=$(bin/fm-project-env.sh exports acme) || exit 1; eval "$ex"; gh api user
+proj-bot
+[exit 0]
+
+### 5. adversarial: the stored login is gone -> refuse, no fallback to default
+$ bin/fm-project-env.sh resolve acme
+error: /tmp/fm-lab.jQDAVh/config/project-env/acme:5 resolves GH_TOKEN from gh account removed-bot on github.com, but gh has no stored login for it; run gh auth login --hostname github.com for that account
+error: project acme declares a forge environment that could not be resolved; refusing to continue on the default account
+[exit 1]
+$ bin/fm-project-env.sh exec-task t1-acme -- gh api user
+error: /tmp/fm-lab.jQDAVh/config/project-env/acme:5 resolves GH_TOKEN from gh account removed-bot on github.com, but gh has no stored login for it; run gh auth login --hostname github.com for that account
+error: project acme declares a forge environment that could not be resolved; refusing to continue on the default account
+[exit 1]
+
+### 6. adversarial: forbidden name, symlinked declaration
+$ bin/fm-project-env.sh resolve acme
+error: /tmp/fm-lab.jQDAVh/config/project-env/acme:1 declares PATH, which a project environment may not set
+error: project acme declares a forge environment that could not be resolved; refusing to continue on the default account
+[exit 1]
+$ bin/fm-project-env.sh exec-task t1-acme -- gh api user
+error: project environment declaration /tmp/fm-lab.jQDAVh/config/project-env/acme must be a readable regular file, not a symlink; fix or remove it
+[exit 1]
