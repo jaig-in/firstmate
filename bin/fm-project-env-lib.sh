@@ -70,11 +70,14 @@
 #                                               state/<task-id>.meta; nothing for a task
 #                                               with no readable meta or project=, or a
 #                                               secondmate
+#   fm_project_env_task_name <state> <task-id>  print the name that keys that
+#                                               project's declaration: meta
+#                                               project_name=, else the project=
+#                                               basename; nothing when no path
 #   fm_project_env_load_task <config> <state> <task-id>
 #                                               load the declaration of the project
 #                                               recorded in state/<task-id>.meta, keyed by
-#                                               project_name= (the project= basename for a
-#                                               record without one); a task with no
+#                                               fm_project_env_task_name; a task with no
 #                                               readable meta or project=, or a
 #                                               secondmate, loads nothing
 #   fm_project_env_apply_task <config> <state> <task-id>    load_task, then export
@@ -363,13 +366,22 @@ fm_project_env_task_project() {  # <state> <task-id>
   sed -n 's/^project=//p' "$meta" | tail -n 1
 }
 
+# The registered name that keys the task's declaration: meta project_name,
+# otherwise the clone's directory name. Prints nothing for a task with no project.
+fm_project_env_task_name() {  # <state> <task-id>
+  local project name
+  project=$(fm_project_env_task_project "$1" "$2")
+  [ -n "$project" ] || return 0
+  name=$(sed -n 's/^project_name=//p' "$1/$2.meta" | tail -n 1)
+  printf '%s\n' "${name:-$(basename "$project")}"
+}
+
 fm_project_env_load_task() {  # <config> <state> <task-id>
-  local meta="$2/$3.meta" project name
+  local project
   FM_PROJECT_ENV=()
   project=$(fm_project_env_task_project "$2" "$3")
   [ -n "$project" ] || return 0
-  name=$(sed -n 's/^project_name=//p' "$meta" | tail -n 1)
-  fm_project_env_load "$1" "${name:-$(basename "$project")}" "$project"
+  fm_project_env_load "$1" "$(fm_project_env_task_name "$2" "$3")" "$project"
 }
 
 fm_project_env_apply_task() {  # <config> <state> <task-id>

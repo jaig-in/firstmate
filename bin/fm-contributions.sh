@@ -458,7 +458,7 @@ wait_forges() { # background forge pids from one independent read wave
 # OBSERVE_EXPORTS, an unexported variable each read evaluates in its subshell.
 # Returns 1 when the declaration does not resolve, 2 when the budget ran out.
 observe_project_env() { # canonical URL, owning task...
-  local url=$1 task project rc=0 remaining
+  local url=$1 task project recorded rc=0 remaining
   shift
   OBSERVE_EXPORTS=
   OBSERVE_PROJECT=
@@ -466,15 +466,22 @@ observe_project_env() { # canonical URL, owning task...
   for task in "$@"; do
     fm_pr_task_id_valid "$task" || continue
     OBSERVE_PROJECT_DIR=$(fm_project_env_task_project "$STATE" "$task")
-    [ -z "$OBSERVE_PROJECT_DIR" ] || break
+    [ -n "$OBSERVE_PROJECT_DIR" ] || continue
+    OBSERVE_PROJECT=$(fm_project_env_task_name "$STATE" "$task")
+    break
   done
   if [ -z "$OBSERVE_PROJECT_DIR" ]; then
-    OBSERVE_PROJECT_DIR=$(jq -nr --arg url "$url" --slurpfile saved "$TMP/saved.json" '
+    recorded=$(jq -nr --arg url "$url" --slurpfile saved "$TMP/saved.json" '
       [$ARGS.positional[] as $task | $saved[0][] | select(.task == $task) | .records[]
-        | select(.url == $url) | .project_dir | strings] | first // ""' --args "$@")
+        | select(.url == $url and (.project_dir | type == "string"))] | first // empty
+        | (.project // ""), .project_dir' --args "$@")
+    if [ -n "$recorded" ]; then
+      OBSERVE_PROJECT=${recorded%%$'\n'*}
+      OBSERVE_PROJECT_DIR=${recorded#*$'\n'}
+    fi
   fi
   [ -n "$OBSERVE_PROJECT_DIR" ] || return 0
-  OBSERVE_PROJECT=$(basename "$OBSERVE_PROJECT_DIR")
+  [ -n "$OBSERVE_PROJECT" ] || OBSERVE_PROJECT=$(basename "$OBSERVE_PROJECT_DIR")
   remaining=$((DEADLINE - $(date +%s)))
   if [ "$remaining" -le 0 ]; then
     project=
@@ -880,8 +887,7 @@ case "${1:-}" in
     fi
     if ! jq -e --arg task "$task" --arg url "$url" 'any(.[] | select(.task == $task) | .records[]; .url == $url)' "$TMP/saved.json" >/dev/null; then
       project_dir=$(fm_project_env_task_project "$STATE" "$task")
-      project=
-      [ -z "$project_dir" ] || project=$(basename "$project_dir")
+      project=$(fm_project_env_task_name "$STATE" "$task")
       jq -n --arg url "$url" --arg project "$project" --arg project_dir "$project_dir" '{url:$url,kind:"pr",checked_at:null,error:null,observation:null,verdict:null,seen:[],pending:[],notified:[]}
         | if $project != "" then .project = $project | .project_dir = $project_dir else . end' > "$TMP/row.json"
       write_record "$task" "$TMP/row.json"
