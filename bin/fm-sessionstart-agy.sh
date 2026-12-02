@@ -44,5 +44,22 @@ if [ -z "$DIGEST" ] || ! command -v jq >/dev/null 2>&1; then
   exit 0
 fi
 
-jq -cn --arg msg "$DIGEST" '{injectSteps:[{systemMessage:{systemMessage:$msg}}]}'
+# agy cuts a rule file at AGY_RULE_BYTES on a line boundary, so the rest of the
+# workspace AGENTS.md goes in beside the digest. The overlap covers a cut that
+# lands a little earlier than a plain line count. The text reaches jq on stdin
+# because a long one overflows a single argument.
+AGY_RULE_BYTES=24000
+OVERLAP_BYTES=1000
+LC_ALL=C awk -v from="$((AGY_RULE_BYTES - OVERLAP_BYTES))" -v cap="$AGY_RULE_BYTES" '
+  { n += length($0) + 1 }
+  n > from { rest = rest $0 "\n" }
+  END { if (n > cap) printf "%s", rest }
+' "$SCRIPT_DIR/../AGENTS.md" 2>/dev/null |
+  jq -Rsc --arg msg "$DIGEST" '
+    def step: {systemMessage:{systemMessage:.}};
+    {injectSteps: [
+      (select(. != "") |
+        "AGENTS.md, continued. agy loads only the first 24,000 bytes of a rule file, so the rest of the workspace AGENTS.md follows, after a short overlap. It is part of those instructions and carries the same authority.\n\n" + . | step),
+      ($msg | step)
+    ]}'
 exit 0

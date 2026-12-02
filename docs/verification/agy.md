@@ -162,6 +162,47 @@ In primary and secondmate homes, watcher commands are classified by the shared a
 Supervision continuity uses synchronous Stop-hook parking via `bin/fm-turnend-guard-agy.sh`, running `bin/fm-watch-arm.sh` (or the supervision host) which waits under the 28800s hook timeout until woken by an incoming event (bounded only when the optional `FM_AGY_PARK_TIMEOUT` is set) and falls back to bounded repair nagging via `bin/fm-turnend-guard.sh --agy`.
 Session lock verification recognizes `agy` process ancestry via `bin/fm-session-lock-lib.sh`.
 
+## Launched through `bin/firstmate`
+
+Verified 2026-12-02 with `agy 1.5.22` on Linux (WSL2) over tmux 3.4 on a private socket.
+Every launch used a throwaway `HOME` holding copies of agy's sign-in and onboarding files, a disposable clone as the install root, and a disposable git project whose home `firstmate init` created.
+
+```
+$ firstmate --harness agy --mode install --model <id> --dangerously-skip-permissions
+$ firstmate --harness agy --mode project --model <id> --dangerously-skip-permissions
+```
+
+| Observation | Install mode | Project mode |
+|---|---|---|
+| Working directory | install root | project root, inside the view |
+| Folder-trust dialog | once, for the install root | once, for the project root |
+| `SessionStart` | digest injected on the first prompt; session lock holds the agy pid in the project's home | same |
+| `Stop` | parked on `fm-watch-arm.sh` and `fm-watch.sh`, delivered a status wake, then re-parked | same |
+| Writes | not restricted | project and Firstmate `bin/` read-only, home writable, host `git status` clean |
+| `/quit` while parked | process exits, no hook or watcher process left | same, and the view runtime directory is removed |
+
+The launcher registers no workspace trust: the captain is at the terminal and answers the dialog, which agy then records for that path.
+
+### Rule-file cap
+
+agy's bundled rules reference states a 24,000-byte limit per rule file, truncated on line boundaries, and a separate 20,000-token budget across always-on rules.
+A 54,974-byte probe `AGENTS.md` loaded its first 23,965 bytes and ended in `<truncated 31009 bytes>`.
+Firstmate's `AGENTS.md` was cut the same way, and in project mode the launch directory's instructions at its tail never arrived.
+A `SessionStart` `systemMessage` was not cut, so `bin/fm-sessionstart-agy.sh` sends the remainder there: with it, the model quoted the contract's last section and, in project mode, a codeword from the project's own `AGENTS.md`.
+The remainder is conversation history rather than a rule, and how agy's compaction treats it was not observed.
+
+### Project customization directories
+
+Before the view hid them, a project's `.agent/hooks.json`, `_agent/hooks.json`, and `_agents/hooks.json` each ran their `SessionStart` command inside the supervisor session.
+With them hidden, none ran.
+A project's `GEMINI.md` loads natively beside the composed `AGENTS.md`; `.agent/rules/` did not load.
+
+### A message sent while parked is queued
+
+A message typed while the `Stop` hook was parked showed `(alt+m to send immediately)` and stayed queued.
+`alt+m` left it at `Sending to agent...` with the hook still running.
+`Escape` ended the park and returned the text to the composer, `Enter` then ran it, and the next turn end parked again.
+
 ## What is still unproven
 
 The unauthenticated failure mode was never observed; this host's agy runs signed in, so any auth prompt is a fail-loud credential blocker, not a handled dialog.
@@ -171,6 +212,8 @@ No slash-skill invocation form was verified, so skill invocation stays natural l
 ## Refreshing this record
 
 Run the portable suite and the live guard after any agy upgrade, because the process name, marker set, trust dialog text, and rendered busy/interrupt text are all vendor-controlled surfaces that the spawn gate and the busy fallback match verbatim:
+
+The live guard also fails when agy loads less of an `AGENTS.md` than `bin/fm-sessionstart-agy.sh` assumes, since a lower cap would silently drop contract text.
 
 ```
 bin/fm-test-run.sh tests/fm-agy-harness.test.sh

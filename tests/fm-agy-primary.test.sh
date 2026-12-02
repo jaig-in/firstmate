@@ -290,6 +290,36 @@ test_sessionstart_agy_primary_secondmate_and_worktree_scope() {
   pass "fm-sessionstart-agy: runs in primary and seeded secondmate homes, stands down with {} in crewmate worktree"
 }
 
+# agy cuts a rule file at 24,000 bytes, so the rest of a longer AGENTS.md has
+# to arrive beside the digest.
+test_sessionstart_agy_continues_a_capped_agents_file() {
+  local dir out rest i
+  dir=$(make_primary_dir "$TMP_ROOT/session-long")
+  install_digest_fixture "$dir"
+  {
+    printf 'ZQ_HEAD\n'
+    for i in $(seq 1 700); do
+      printf 'filler line %04d of a long contract\n' "$i"
+    done
+    printf 'a "quoted" \\ ZQ_TAIL\n'
+  } > "$dir/AGENTS.md"
+
+  AGY_CHILD_CMD='"$FM_HOME/bin/fm-sessionstart-agy.sh"'
+  out=$(printf '{"source":"new"}' | run_under_agy FM_HOME="$dir" 2>/dev/null)
+  assert_equals 2 "$(printf '%s' "$out" | jq '.injectSteps | length')" \
+    "a long AGENTS.md must add exactly one step beside the digest"
+  rest=$(printf '%s' "$out" | jq -r '.injectSteps[0].systemMessage.systemMessage')
+  assert_contains "$rest" 'a "quoted" \ ZQ_TAIL' "the continuation lost the end of AGENTS.md"
+  assert_not_contains "$rest" "ZQ_HEAD" "the continuation repeated the part agy already loads"
+  # Every line past the cap is present: the continuation starts at or before it.
+  assert_contains "$rest" "$(LC_ALL=C awk '{ n += length($0) + 1 } n > 24000 { print; exit }' "$dir/AGENTS.md")" \
+    "the continuation left a gap after the 24,000-byte cut"
+  assert_contains "$(printf '%s' "$out" | jq -r '.injectSteps[1].systemMessage.systemMessage')" \
+    "SUPERVISION OPERATING INSTRUCTIONS - primary harness: agy" "the digest must follow the continuation"
+
+  pass "fm-sessionstart-agy: supplies the part of AGENTS.md past agy's rule-file cap"
+}
+
 # --- 3. bin/fm-turnend-guard-agy.sh & bin/fm-turnend-guard.sh --agy ----------
 
 run_agy_stop() {
@@ -617,6 +647,7 @@ test_session_lock_agy_ancestry_and_supervision_model() {
 fm_test_run \
   test_agents_hooks_json_registration_and_cwd_contract \
   test_sessionstart_agy_primary_secondmate_and_worktree_scope \
+  test_sessionstart_agy_continues_a_capped_agents_file \
   test_turnend_guard_agy_actionable_wake_followup \
   test_turnend_guard_agy_supervision_host_park \
   test_turnend_guard_agy_park_timeout_rearms \
