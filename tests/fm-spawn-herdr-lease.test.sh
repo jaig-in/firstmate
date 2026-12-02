@@ -156,13 +156,16 @@ run_lease_spawn() {  # <case-dir> <id> [extra spawn args...]
 }
 
 test_fresh_spawn_leases_and_moves_the_top_level_shell() {
-  local id=lease-top-level dir out status
+  local id=lease-top-level dir out status root
   dir=$(make_lease_case "$id")
+  root=$(FM_HOME="$dir/home" /bin/bash -c '. "$1" && fm_treehouse_spawn_root "$2"' \
+    _ "$ROOT/bin/fm-wake-lib.sh" "$dir/home")
+  [ -n "$root" ] || fail "the root home resolved no pool root of its own"
   out=$(run_lease_spawn "$dir" "$id")
   status=$?
   expect_code 0 "$status" "spawn should succeed"$'\n'"$out"
-  grep -Fqx -- "get --lease --lease-holder $id" "$dir/fake/treehouse-log" \
-    || fail "the task copy was not leased durably from Treehouse's default pool under the task id"
+  grep -Fqx -- "--root $root get --lease --lease-holder $id" "$dir/fake/treehouse-log" \
+    || fail "the task copy was not leased durably from the home's own pool under the task id: $(cat "$dir/fake/treehouse-log")"
   ! grep -qx 'get' "$dir/fake/treehouse-log" \
     || fail "the interactive treehouse get opened a nested shell the restore cannot see"
   [ "$(cat "$dir/fake/cwd")" = "$dir/slot" ] \

@@ -124,7 +124,14 @@ make_treehouse_fakebin() {  # <dir> -> echoes fakebin dir
   cat > "$fb/treehouse" <<'SH'
 #!/usr/bin/env bash
 set -u
-printf '{"tool":"treehouse","args":"%s","cwd":"%s"}\n' "$*" "$PWD" >> "${FM_T3_TREEHOUSE_LOG:?}"
+# A spawn names its home's own pool with a leading --root (fm_treehouse_spawn_root);
+# it is logged apart so the subcommand args read the same either way.
+root=
+if [ "${1:-}" = --root ]; then
+  root=${2:-}
+  shift 2
+fi
+printf '{"tool":"treehouse","root":"%s","args":"%s","cwd":"%s"}\n' "$root" "$*" "$PWD" >> "${FM_T3_TREEHOUSE_LOG:?}"
 case "${1:-}" in
   get)
     # FM_T3_TREEHOUSE_GET_WORLD changes the fake T3 world while the slot is
@@ -1539,8 +1546,8 @@ test_spawn_leases_slot_creates_thread_and_starts_launch_turn() {
   thread=$(bash -c '. "$1"; fm_meta_get "$2" t3_thread_id' _ "$ROOT/bin/fm-backend.sh" "$state/$id.meta")
   case "$thread" in mcp:*) ;; *) fail "meta t3_thread_id should be the id T3 assigned, got '$thread'" ;; esac
   [ "$(t3_dispatch_types)" = "t3_thread_launch t3_thread_send" ] || fail "spawn must launch an idle thread, then send the brief, got '$(t3_dispatch_types)'"
-  [ "$(t3_log_line_of 'r.tool === "treehouse" && r.args === "get --lease --lease-holder '"$id"'" && r.cwd === "'"$proj"'"')" -gt 0 ] \
-    || fail "spawn must lease the slot with treehouse get --lease --lease-holder <id> from the project"
+  [ "$(t3_log_line_of 'r.tool === "treehouse" && r.root !== "" && r.args === "get --lease --lease-holder '"$id"'" && r.cwd === "'"$proj"'"')" -gt 0 ] \
+    || fail "spawn must lease the slot from the home's own pool with treehouse --root <pool> get --lease --lease-holder <id> from the project"
   local create turn
   create=$(t3_log_line_of 'r.tool === "t3_thread_launch"')
   turn=$(t3_log_line_of 'r.tool === "t3_thread_send"')

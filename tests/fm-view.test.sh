@@ -1098,6 +1098,151 @@ test_worker_spawn_inside_view() {
   pass "worker spawn: a spawn from inside a view writes the shared git exclude to the real project"
 }
 
+# --- worker copies under the home, returned from inside a view ----------------
+
+# make_guard_treehouse <fakebin>: a treehouse whose `return --force <copy>`
+# writes its guard straight into the copy's git dir under the project's
+# .git/worktrees/ - not through git, exactly as Treehouse does - before
+# resetting the copy, so it fails as Treehouse does where that dir is read-only.
+make_guard_treehouse() {
+  cat > "$1/treehouse" <<'SH'
+#!/usr/bin/env bash
+[ "${1:-}" = return ] || exit 0
+shift
+wt=
+for a in "$@"; do
+  case "$a" in --force) ;; *) wt=$a ;; esac
+done
+gitdir=$(git -C "$wt" rev-parse --absolute-git-dir) || exit 1
+if ! : > "$gitdir/HEAD.treehouse-guard" 2>/dev/null; then
+  echo "failed to return worktree: open $gitdir/HEAD.treehouse-guard: read-only file system" >&2
+  exit 1
+fi
+git -C "$wt" clean -fdq && git -C "$wt" checkout -q --detach && rm -f "$gitdir/HEAD.treehouse-guard"
+printf 'returned %s\n' "$wt" >> "${FM_TEST_TREEHOUSE_LOG:-/dev/null}"
+SH
+  chmod +x "$1/treehouse"
+}
+
+# make_view_teardown_case <base>: a project with its own .firstmate home whose
+# finished scout's worker copy is a Treehouse-shaped slot under that home, the
+# layout bin/fm-wake-lib.sh's fm_treehouse_spawn_root gives a `firstmate init`
+# home. Prints the copy path.
+make_view_teardown_case() {
+  local base=$1 proj=$1/demo home wt pool
+  home="$proj/.firstmate"
+  pool="$home/worktrees/.treehouse/demo-0000/1"
+  mkdir -p "$pool" "$home/data/view-td" "$base/fakebin"
+  wt="$pool/demo"
+  git -C "$proj" worktree add -q --detach "$wt"
+  printf '{"worktrees":[{"name":"1","path":"%s"}]}\n' "$wt" > "$(dirname "$pool")/treehouse-state.json"
+  printf 'Scout report.\n' > "$home/data/view-td/report.md"
+  touch "$home/state/.last-watcher-beat"
+  fm_write_meta "$home/state/view-td.meta" \
+    "window=firstmate:fm-view-td" "endpoint_task_id=view-td" "worktree=$wt" \
+    "project=$proj" "kind=scout" "mode=no-mistakes" "spawn_gen=view-teardown-test" \
+    "decisions_reviewed=1"
+  fm_fake_exit0 "$base/fakebin" tmux gh gh-axi no-mistakes
+  printf 'scratch\n' > "$wt/scratch.txt"
+  printf '%s\n' "$wt"
+}
+
+# view_teardown <install> <proj> <fakebin> [fm-view-script]: run the real
+# teardown for view-td from inside a view of <proj>.
+view_teardown() {
+  local install=$1 proj=$2 fakebin=$3
+  PATH="$fakebin:$PATH" FM_VIEW_SCRIPT=${4:-} view_run "$install" "$proj" '
+    FM_ROOT_OVERRIDE="'"$ROOT"'" FM_HOME="$PWD/.firstmate" "'"$ROOT"'/bin/fm-teardown.sh" view-td 2>&1 \
+      && echo "teardown=ok" || echo "teardown=failed"
+    { echo x >> src/app.js; } 2>/dev/null && echo "project_file=rw" || echo "project_file=ro"
+    { : > .git/worktrees/probe; } 2>/dev/null && echo "git_worktrees=rw" || echo "git_worktrees=ro"
+  '
+}
+
+test_teardown_inside_view_returns_worker_copy() {
+  local base install proj wt out mutated
+  skip_without_view "teardown inside a view" && return 0
+  base=$(new_dir)
+  install="$base/install"
+  make_install "$install"
+  proj="$base/demo"
+  make_project "$proj"
+  wt=$(make_view_teardown_case "$base")
+  make_guard_treehouse "$base/fakebin"
+
+  out=$(FM_TEST_TREEHOUSE_LOG="$base/treehouse.log" view_teardown "$install" "$proj" "$base/fakebin") \
+    || fail "teardown view run failed"
+  assert_contains "$out" "teardown=ok" "teardown from inside a view failed: $out"
+  assert_contains "$out" "project_file=ro" "a project file was writable in the teardown session"
+  assert_contains "$out" "git_worktrees=ro" "the project's .git/worktrees was writable to the session itself"
+  assert_grep "returned $wt" "$base/treehouse.log" "teardown never returned the worker copy"
+  assert_absent "$proj/.firstmate/state/view-td.meta" "teardown left the task record behind"
+  assert_absent "$wt/scratch.txt" "the returned copy kept its scratch file"
+  assert_present "$wt" "teardown removed the returned slot instead of returning it to the pool"
+  assert_equals 'app' "$(cat "$proj/src/app.js")" "a project file changed"
+
+  # Falsification: without the Treehouse shim bind the same teardown fails with
+  # Treehouse's own read-only error, so the pass above is the shim's doing.
+  base=$(new_dir)
+  proj="$base/demo"
+  make_project "$proj"
+  wt=$(make_view_teardown_case "$base")
+  make_guard_treehouse "$base/fakebin"
+  mutated="$base/fm-view-no-treehouse-shim.sh"
+  mutate "$ROOT/bin/fm-view.sh" "$mutated" 'mount --bind -- "$RUN/treehouse-shim" "$TREEHOUSE_REAL"'
+  out=$(view_teardown "$install" "$proj" "$base/fakebin" "$mutated" 2>&1) || true
+  assert_contains "$out" "teardown=failed" "teardown passed without the Treehouse shim; the test above proves nothing"
+  assert_contains "$out" "HEAD.treehouse-guard: read-only file system" \
+    "the unshimmed failure was not Treehouse's read-only guard write"
+  assert_present "$proj/.firstmate/state/view-td.meta" "a failed teardown dropped the task record"
+
+  pass "teardown inside a view: the worker copy under the home returns through the Treehouse shim while the project stays read-only"
+}
+
+# The same return with the installed Treehouse, when there is one: a slot it
+# leased under the home is returned by the real teardown from inside a view.
+test_teardown_inside_view_real_treehouse() {
+  local base install proj wt out real
+  skip_without_view "real Treehouse teardown inside a view" && return 0
+  if ! real=$(command -v treehouse 2>/dev/null); then
+    printf 'ok - SKIP real Treehouse teardown inside a view: treehouse is not installed\n'
+    return 0
+  fi
+  base=$(new_dir)
+  install="$base/install"
+  make_install "$install"
+  git init -q --bare -b main "$base/origin.git"
+  proj="$base/demo"
+  make_project "$proj"
+  git -C "$proj" remote add origin "$base/origin.git"
+  git -C "$proj" push -q origin main
+  git -C "$proj" remote set-head origin main
+  mkdir -p "$base/user-home" "$base/fakebin" "$proj/.firstmate/data/view-td"
+  wt=$(cd "$proj" && HOME="$base/user-home" "$real" --root "$proj/.firstmate/worktrees" \
+    get --lease --lease-holder view-td 2>/dev/null) || fail "the installed treehouse could not lease a slot"
+  case "$wt" in
+    "$proj/.firstmate/worktrees/"*) ;;
+    *) fail "the leased slot is not under the home: $wt" ;;
+  esac
+  printf 'Scout report.\n' > "$proj/.firstmate/data/view-td/report.md"
+  touch "$proj/.firstmate/state/.last-watcher-beat"
+  fm_write_meta "$proj/.firstmate/state/view-td.meta" \
+    "window=firstmate:fm-view-td" "endpoint_task_id=view-td" "worktree=$wt" \
+    "project=$proj" "kind=scout" "mode=no-mistakes" "spawn_gen=view-teardown-test" \
+    "decisions_reviewed=1"
+  fm_fake_exit0 "$base/fakebin" tmux gh gh-axi no-mistakes
+
+  out=$(HOME="$base/user-home" view_teardown "$install" "$proj" "$base/fakebin") \
+    || fail "real-treehouse teardown view run failed"
+  assert_contains "$out" "teardown=ok" "teardown with the installed treehouse failed inside a view: $out"
+  assert_contains "$out" "project_file=ro" "a project file was writable in the teardown session"
+  assert_absent "$proj/.firstmate/state/view-td.meta" "teardown left the task record behind"
+  assert_contains "$(cd "$proj" && HOME="$base/user-home" "$real" --root "$proj/.firstmate/worktrees" status 2>&1)" \
+    "available" "the installed treehouse did not get its slot back"
+
+  pass "teardown inside a view with the installed Treehouse returns its slot under the home"
+}
+
 # --- runtime dir cleanup --------------------------------------------------------
 
 test_view_cleanup_on_hangup() {
@@ -1165,6 +1310,8 @@ test_view_nested_mount_odd_name
 test_view_probe_leaves_nothing
 test_worker_placement_guard
 test_worker_spawn_inside_view
+test_teardown_inside_view_returns_worker_copy
+test_teardown_inside_view_real_treehouse
 test_view_cleanup_on_hangup
 
 printf 'all view tests passed\n'

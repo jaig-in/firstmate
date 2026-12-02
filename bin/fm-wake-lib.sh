@@ -2032,22 +2032,58 @@ fm_treehouse_project_lock_path() {  # <project-dir>
 #
 # Treehouse names a pool from the repository basename and its origin URL alone,
 # so every clone of one origin on this machine resolves to the same default
-# pool, and each slot in it is a linked worktree of whichever clone grew it. A
-# secondmate home keeps standalone clones of its projects (bin/fm-home-seed.sh),
-# so a slot from that shared pool is a worktree of another home's clone, and the
-# spawn's worktree-of-project checks correctly refuse it. The root home keeps
-# the default pool unchanged; every other local home roots its pools at
-# ${TREEHOUSE_ROOT:-$HOME/.treehouse}/fm-secondmate/<home-id>, outside the
-# Firstmate home, so a slot's ancestors never include that home's CLAUDE.md or
-# AGENTS.md. A relative TREEHOUSE_ROOT is ignored in favor of $HOME/.treehouse;
-# a root equal to the home, or under it, is refused. <home-id> is the git
-# object id of the resolved home path. A remote home is the root of its own
-# machine and keeps the default.
-fm_treehouse_spawn_root() {  # <home>
-  local home=$1 resolved root id base printed
+# pool, and each slot in it is a linked worktree of whichever clone grew it.
+# Every home therefore owns its pools, so its worker copies are worktrees of its
+# own clones and live with the home:
+#   - A launcher-scaffolded home (a directory named .firstmate, written by
+#     `firstmate init`) roots them at <home>/worktrees, under the project or org
+#     root beside its projects, so whatever that root applies to the trees
+#     beneath it (a direnv file, say) reaches every worker copy too. Such a home
+#     holds no agent instruction file; one that does (AGENTS.md, CLAUDE.md,
+#     AGENTS.override.md, CLAUDE.local.md, or .claude/CLAUDE.md at its top)
+#     falls back to the outside placement below, so a slot's ancestors never
+#     gain a Firstmate home's instructions.
+#   - Any other home - an install-root home or a local secondmate home - holds
+#     Firstmate's own AGENTS.md and CLAUDE.md, so its pools live outside it, at
+#     ${TREEHOUSE_ROOT:-$HOME/.treehouse}/fm-home/<home-id> for a root home and
+#     .../fm-secondmate/<home-id> for a local secondmate home. A relative
+#     TREEHOUSE_ROOT is ignored in favor of $HOME/.treehouse; an outside root
+#     equal to the home, or under it, is refused. <home-id> is the git object id
+#     of the resolved home path. A remote secondmate home is the root home of
+#     its own machine.
+#   - A root home whose config directory holds a treehouse-global-pool file
+#     keeps Treehouse's default pool, the placement before per-home pools. A
+#     local secondmate home refuses that file, because a default-pool slot is a
+#     worktree of another home's clone. [config-dir] defaults to <home>/config.
+# A pool's state lives inside it, so `treehouse return <slot>` finds any slot by
+# its path: changing the placement leaves slots already leased working until
+# they are returned, and nothing here deletes or moves one.
+fm_treehouse_spawn_root() {  # <home> [config-dir]
+  local home=$1 config=${2:-} resolved root id base printed f kind=fm-home
   resolved=$(CDPATH='' cd -- "$home" 2>/dev/null && pwd -P) || return 1
+  [ -n "$config" ] || config=$resolved/config
   root=$(fm_firstmate_root_home "$resolved") || return 1
-  [ "$root" != "$resolved" ] || return 0
+  if [ -e "$config/treehouse-global-pool" ] || [ -L "$config/treehouse-global-pool" ]; then
+    if [ "$root" != "$resolved" ]; then
+      echo "error: $config/treehouse-global-pool asks a secondmate home for Treehouse's shared default pool, whose slots are worktrees of another home's clone; remove it" >&2
+      return 1
+    fi
+    return 0
+  fi
+  [ "$root" = "$resolved" ] || kind=fm-secondmate
+  if [ "${resolved##*/}" = .firstmate ]; then
+    printed="$resolved/worktrees"
+    for f in AGENTS.md CLAUDE.md AGENTS.override.md CLAUDE.local.md .claude/CLAUDE.md; do
+      if [ -e "$resolved/$f" ] || [ -L "$resolved/$f" ]; then
+        printed=
+        break
+      fi
+    done
+    if [ -n "$printed" ]; then
+      printf '%s\n' "$printed"
+      return 0
+    fi
+  fi
   id=$(printf '%s' "$resolved" | git hash-object --stdin 2>/dev/null) || return 1
   [ -n "$id" ] || return 1
   base=
@@ -2059,7 +2095,7 @@ fm_treehouse_spawn_root() {  # <home>
   if [ -d "$base" ]; then
     base=$(CDPATH='' cd -- "$base" && pwd -P) || return 1
   fi
-  printed="$base/fm-secondmate/$id"
+  printed="$base/$kind/$id"
   case "$printed" in
     "$resolved"|"$resolved"/*) return 1 ;;
   esac

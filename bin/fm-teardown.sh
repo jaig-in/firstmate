@@ -89,6 +89,13 @@
 # product. Teardown proceeds only once the report exists and the shared
 # unresolved-decision completion gate verifies its captain-held inventory.
 # A scratch copy (kind=scout) and a --force run discard untracked content.
+# A treehouse slot is returned by its recorded path with `treehouse return
+# --force`, which finds the pool from the slot itself, so a copy from any pool -
+# the home's own (bin/fm-wake-lib.sh's fm_treehouse_spawn_root), Treehouse's
+# default, or one leased before the home's placement changed - returns alike.
+# From a project-mode session that return writes its guard and metadata under the
+# read-only project's .git/worktrees/ through the view's Treehouse shim
+# (bin/fm-view.sh), so cleanup works there without making the project writable.
 # Treehouse's return resets with `git clean -fd`, which never deletes a nested
 # git repository, so the pool slot stays dirty and later checkouts skip it.
 # Before that return, teardown runs `git clean -ffdq` in the copy, and a forced
@@ -3134,7 +3141,7 @@ remove_firstmate_home() {  # <home> <label> <task-id> <backend>
   [ -e "$home" ] || return 0
   abs_home_path=$(validate_firstmate_home_for_removal "$home" "$label" "$expected_id") || return 1
   [ -n "$abs_home_path" ] || return 0
-  pool_root=$(fm_treehouse_spawn_root "$abs_home_path") || pool_root=
+  pool_root=$(fm_treehouse_spawn_root "$abs_home_path" 2>/dev/null) || pool_root=
   # A T3 secondmate's home carries the environment its spawn wrote there.
   # Remove it after home validation and before returning its pooled Git index.
   if [ "$backend" = t3code ]; then

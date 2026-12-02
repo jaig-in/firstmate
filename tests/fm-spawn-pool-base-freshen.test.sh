@@ -812,7 +812,10 @@ case "$cmd" in
     rm -f "$world/$w.id" "$world/$w.path"
     ;;
   send-keys)
-    if [ "$text" = "treehouse get Enter" ]; then
+    # A spawn names its home's own pool with --root (fm_treehouse_spawn_root);
+    # this fake hands out the same prepared slots for either form.
+    case "$text" in "treehouse get Enter" | "treehouse --root "*" get Enter") is_get=1 ;; *) is_get=0 ;; esac
+    if [ "$is_get" = 1 ]; then
       w=$(window_name "$target")
       for slot in "$slots"/*/project; do
         grep -qxF -- "$slot" "$world"/*.path 2>/dev/null && continue

@@ -84,6 +84,7 @@ config/self-update-source  optional one-line "<remote> <branch>" that /updatefir
 config/watch.env     optional home-local watcher tuning as exported shell assignments; LOCAL, gitignored, never removed by bootstrap; loaded by bin/fm-watch-arm.sh before x-mode.env; see docs/configuration.md "Relay (.env)"
 config/usage-warner  optional Claude usage-window thresholds for the opt-in macOS threshold warner armed with bin/fm-usage-warner.sh; LOCAL, gitignored, and NOT inherited by secondmate homes; see docs/configuration.md "Local Claude usage warner"
 config/x-mode.env    generated Relay watcher cadence; LOCAL, gitignored; source before arming watcher when present
+config/treehouse-global-pool  optional presence flag keeping a root home's worker copies in Treehouse's default pool instead of the home's own; LOCAL, gitignored, and not inherited; a local secondmate home refuses it; see docs/configuration.md "Worker copy location"
 config/projects-root  optional one-line projects root (relative to the home or absolute); LOCAL, gitignored by default but committable under the .firstmate/.gitignore whitelist; written by `firstmate init` as `..` for org and per-project homes; absent = $FM_HOME/projects; see docs/configuration.md "Project-local homes"
 config/primary-harness  optional one-token harness the `firstmate` launcher execs when --harness is absent; LOCAL, gitignored by default, committable under the whitelist; primary-capable harness adapter names only (crew-only adapters and kimi refused) and anything else fails at launch; absent = claude; see docs/configuration.md "Project-local homes"
 config/launch-mode  optional one-token default launch mode (`project` or `install`) the `firstmate` launcher uses when --mode is absent; LOCAL, gitignored by default, committable under the whitelist; absent = project where the host can build the view, else install with a notice; see docs/configuration.md "Launch modes"
@@ -151,7 +152,7 @@ state/               runtime records and signals; gitignored
   pr-health.json     the health monitor's fm-pr-health.v1 record: per-PR fingerprints of the conditions already reported, the task branch-to-PR lookup cache, and the GitHub notifications cursor, replaced by rename under .pr-health.lock; bin/fm-pr-health.sh owns the format
   pr-follow.check.sh  generated explicit PR follow poll shim and its .check-trust binding; present only after bin/fm-pr-follow.sh arm, which config/pr-follow gates (docs/configuration.md "Explicit PR follows")
   .pr-follow-surface .pr-follows.lock  the active primary's readiness heartbeat for direct outcome lines, and the lock serializing data/pr-follows.json changes; bin/fm-pr-follow.sh owns both
-  (not in this home) a local secondmate's Treehouse pool root is ${TREEHOUSE_ROOT:-$HOME/.treehouse}/fm-secondmate/<home-id>, outside this home, so a slot's ancestors never include this home's CLAUDE.md or AGENTS.md; the root home uses Treehouse's default pool (bin/fm-wake-lib.sh's fm_treehouse_spawn_root)
+  (not in this home) an install-root home's Treehouse pool root is ${TREEHOUSE_ROOT:-$HOME/.treehouse}/fm-home/<home-id> and a local secondmate's is .../fm-secondmate/<home-id>, outside the home, so a slot's ancestors never include a home's CLAUDE.md or AGENTS.md; a `firstmate init` home's is its own worktrees/ (bin/fm-wake-lib.sh's fm_treehouse_spawn_root; docs/configuration.md "Worker copy location")
   pending-replies/   parent-owned secondmate pending-reply records (correlation id, delivery vs reply, recovery, escalation); fm-pending-reply-lib.sh
   t3code-sends/      T3 send request-id retention and accepted delivery outcomes; docs/t3code-backend.md "Current lifecycle and safety" owns the window and files
   procevent/         registered process-to-event sources, one private record per canonical source id; written only by bin/fm-procevent.sh, and their presence alone keeps supervision required (`process-event-sources` skill)
@@ -189,5 +190,6 @@ state/               runtime records and signals; gitignored
   .lane-admission.lock  bin/fm-spawn.sh's machine-wide lane admission lock in the local root home, taken only with admit-spawns; never touch
   .last-watcher-beat watcher liveness beacon, touched at cycle start and bounded step boundaries; guard scripts read it (see docs/turnend-guard.md)
   .subsuper-* .supervise-daemon.*   sub-supervisor internals; never touch
+worktrees/           a `firstmate init` home's own Treehouse pool of worker copies (<home>/worktrees/.treehouse/<repo>-<hash>/<slot>/<repo>), beside its projects; other homes keep theirs outside the home; see docs/configuration.md "Worker copy location"
 .no-mistakes/        local validation state and evidence; gitignored
 ```
