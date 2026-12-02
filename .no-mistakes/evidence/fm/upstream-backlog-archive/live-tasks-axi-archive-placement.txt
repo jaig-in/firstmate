@@ -1,0 +1,26 @@
+=== [before] split layout: cwd=code root, --file=home backlog ===
+ok: done s-1 -> Done; pruned 1
+help[1]:
+  - Run `tasks-axi ready --file=/tmp/tmp.lAusfgjCX9/before/home/data/backlog.md` to dispatch work unblocked by this
+code/data: [done-archive.md]   home/data: [backlog.md]
+=== [before] single-home layout: cwd=home, default backlog ===
+ok: done h-1 -> Done; pruned 1
+help[1]:
+  - Run `tasks-axi ready` to dispatch work unblocked by this
+single/data: [backlog.md
+done-archive.md]
+h-1 rows in single/data/done-archive.md: 1
+
+=== [after] split layout: cwd=code root, --file=home backlog ===
+ok: done s-1 -> Done; pruned 1
+help[1]:
+  - Run `tasks-axi ready --file=/tmp/tmp.lAusfgjCX9/after/home/data/backlog.md` to dispatch work unblocked by this
+code/data: []   home/data: [backlog.md
+done-archive.md]
+=== [after] single-home layout: cwd=home, default backlog ===
+ok: done h-1 -> Done; pruned 1
+help[1]:
+  - Run `tasks-axi ready` to dispatch work unblocked by this
+single/data: [backlog.md
+done-archive.md]
+h-1 rows in single/data/done-archive.md: 1
