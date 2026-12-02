@@ -63,6 +63,9 @@ Two limits apply to auto-detection specifically:
 ## Task shape and metadata
 
 Each task is one hc terminal running the user's login shell in the project directory, started with `--no-parent --outlive-parent --no-notify` so it is independent of whichever hc terminal Firstmate itself runs in.
+On a native-Windows bash host, where `uname -s` matches `MINGW*`, `MSYS*`, or `CYGWIN*`, that shell is the host's bash started as a login shell (`cygpath -w /usr/bin/bash` with `-l`), because `bin/fm-spawn.sh` types bash commands into the terminal and hc's own default shell there is not bash.
+Under Git for Windows that bash is Git Bash, and it starts in the project directory; see the Windows row in [`verification/runtime-backends.md`](verification/runtime-backends.md#hc) and the MSYS2 and Cygwin limit below.
+If `cygpath` cannot resolve that path, task creation refuses before calling hc.
 The terminal carries these labels:
 
 | Label | Value | Purpose |
@@ -92,7 +95,7 @@ An input, capture, or close that carries the task label refuses a terminal whose
 | Operation | hc command |
 | --- | --- |
 | Container ensure | `hc server status` plus the `hello` generation handshake over `hc connect` |
-| Create task | `hc run --bg --no-parent --outlive-parent --no-notify --cwd <project> --label ...` |
+| Create task | `hc run --bg --no-parent --outlive-parent --no-notify --cwd <project> --label ...`, plus `<host-bash> -l` on Windows |
 | Capture | `hc read --lines <n>` |
 | Visible capture | `hc read --lines 0` |
 | Send a line and submit | `hc send` |
@@ -119,6 +122,8 @@ An input, capture, or close that carries the task label refuses a terminal whose
   Endpoint-state reads report such a task as unreadable, while the session-start digest and the fleet snapshot report it as dead.
   Kill and relaunch refuse, so the task is safe; check it from an install-mode session.
   Install mode is the way to use hc: launch with `firstmate --mode install` from a normal terminal outside the session.
+- On a native-Windows host, only Git for Windows is measured starting the worker shell in the project directory.
+  A standalone MSYS2 or Cygwin bash is unmeasured: their stock login profile changes to the home directory unless `CHERE_INVOKING` is set, and Firstmate does not set it.
 - A worker inherits `HC_SESSION`, `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET`, and `HC_SCOPE` from its terminal, and the `config/launch-env-allowlist` floor keeps them; whether a real harness then reports native status under Firstmate's launch is not verified.
 - Naming a Herdr.app space needs the app window and is not done.
   The `herdr.space`/`herdr.tab` label contract above is the app's documented bridge (its window projects labeled terminals as spaces/tabs and keeps unlabeled ones hidden), verified against a real window: [`verification/runtime-backends.md`](verification/runtime-backends.md#hc) records the live exercise.
