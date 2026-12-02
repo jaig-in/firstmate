@@ -35,8 +35,11 @@
 #   .agents/ .claude/ .codex/ .cursor/ .grok/ .opencode/ .pi/ .omp/
 #                      Firstmate's, read-only, as at the install root
 #   AGENTS.override.md CLAUDE.local.md .mcp.json opencode.json opencode.jsonc
+#   .agent/ _agent/ _agents/
 #                      hidden: each would override or extend the supervisor
-#                      (the two instruction files load only through AGENTS.md)
+#                      (the two instruction files load only through AGENTS.md;
+#                      the three directories are agy's other .agents/ spellings,
+#                      whose hooks it runs)
 #   .firstmate/        the project's own home, read-write
 #   everything else    the project's real entries, read-only
 # Git always runs against the REAL tree at the same path: a shim bound over the
@@ -66,7 +69,7 @@ set -eu
 # The one owner of the view's layout; `shadowed` and the keeper both read it.
 FM_DIRS="bin docs .agents .claude .codex .cursor .grok .opencode .pi .omp"
 MERGE_DIRS="bin docs"
-HIDE="AGENTS.override.md CLAUDE.local.md .mcp.json opencode.json opencode.jsonc"
+HIDE="AGENTS.override.md CLAUDE.local.md .mcp.json opencode.json opencode.jsonc .agent _agent _agents"
 RW_ENTRIES=".firstmate"
 INSTR_FILES="AGENTS.md AGENTS.override.md CLAUDE.md CLAUDE.local.md .claude/CLAUDE.md"
 # Anything sleep would refuse, or a zero that would spin, keeps the default: a

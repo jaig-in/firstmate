@@ -16,8 +16,8 @@ When this session owns supervision and away mode is not active:
    When nothing needs supervision, away mode owns it, or the park closed beside a verified healthy watcher, the hook returns `{}` and allows normal turn completion.
    When `.executionNum` reaches the loop ceiling (`FM_AGY_TURNEND_LOOP_CEILING`, default 180) while supervision is still needed, the hook returns one `FIRSTMATE SUPERVISION FOLLOW-UP CEILING REACHED` notice; drain and handle queued wakes yourself, and past the ceiling the hook returns `{}`.
    Only normal turn completions with `.terminationReason == "NO_TOOL_CALL"` trigger supervision; other termination reasons pass through with `{}`.
-5. The captain keeps control while the hook is parked.
-   A message sent while parked supersedes the older park through `state/.agy-park-owner`, making the older park stand down cleanly with `{}` without emitting duplicate wakes.
+5. A captain message typed while the hook is parked is queued until the park ends; `Escape` ends the park and returns the text to the composer to send.
+   A newer Stop takes over from an older park through `state/.agy-park-owner`, making the older park stand down cleanly with `{}` without emitting duplicate wakes.
 6. When the home opts in to the detached rewaker, Antigravity hands its message channel only to tool commands, so when this conversation has no registered channel the hook continues the turn once with a `[supervision-register]` notice.
    Run exactly `bin/fm-agy-rewake.sh register`, reply with one short line, and end the turn.
    If registration or rewaker startup fails, execution falls back to the synchronous Stop-hook park.

@@ -143,8 +143,8 @@ make_proc_root() {
 }
 
 # make_project <dir>: a disposable project repo with its own instructions,
-# a bin/ and docs/ that collide with Firstmate's, a hidden .mcp.json, a
-# project .claude/, and a trusted per-project home.
+# a bin/ and docs/ that collide with Firstmate's, a hidden .mcp.json and
+# agy customization directory, a project .claude/, and a trusted per-project home.
 make_project() {
   local p=$1
   mkdir -p "$p/bin" "$p/docs" "$p/src" "$p/.claude"
@@ -155,6 +155,11 @@ make_project() {
   printf 'ZQ_PROJECT_NOTES\n' > "$p/docs/notes.md"
   printf 'app\n' > "$p/src/app.js"
   printf '{"mcpServers":{}}\n' > "$p/.mcp.json"
+  local d
+  for d in .agent _agent _agents; do
+    mkdir -p "$p/$d"
+    printf '{}\n' > "$p/$d/hooks.json"
+  done
   printf '{}\n' > "$p/.claude/settings.json"
   printf '.firstmate/\n' > "$p/.gitignore"
   git -C "$p" init -q -b main
@@ -401,7 +406,17 @@ test_mode_project_default() {
   assert_grep "PWD=$org" "$base/out2" "an org launch was not rooted at the org"
   assert_grep "ROOT=$org" "$base/out2" "an org launch did not export the org root"
 
-  pass "project mode is the default on a capable host; claude auto-memory is off there; org launches root at the org"
+  # An agy primary execs at the launch root with only the caller's args.
+  make_fake_harness "$fakebin" agy
+  (cd "$proj/src" && env -u FM_HOME FM_FAKE_HARNESS_OUT="$base/out3" \
+    PATH="$fakebin:$PATH" "$ROOT/bin/firstmate" --harness agy --mode project --model some-model 2>"$base/err3") \
+    || fail "project-mode agy launch failed: $(cat "$base/err3")"
+  assert_grep "PWD=$proj" "$base/out3" "project-mode agy did not run at the repo top"
+  assert_grep "VIEW=1" "$base/out3" "agy did not run inside the view"
+  assert_grep "ARGS=--model some-model" "$base/out3" "agy did not receive exactly the caller's arguments"
+  assert_grep "AGENTS_HEAD=# Firstmate" "$base/out3" "agy did not see the composed contract"
+
+  pass "project mode is the default on a capable host; claude auto-memory is off there; org launches root at the org; agy launches there"
 }
 
 # --- the view itself -----------------------------------------------------------
@@ -437,6 +452,7 @@ test_view_layout_and_read_only() {
     echo "docs_conf=$(cat docs/configuration.md)"
     echo "docs_notes=$(cat docs/notes.md)"
     [ -e .mcp.json ] || echo "mcp_hidden=yes"
+    [ -e .agent ] || [ -e _agent ] || [ -e _agents ] || echo "agy_dirs_hidden=yes"
     echo "claude_settings_from=$(cat .claude/settings.json)"
     touch newfile 2>/dev/null || echo "root_ro=yes"
     { echo x >> src/app.js; } 2>/dev/null || echo "project_file_ro=yes"
@@ -458,6 +474,7 @@ test_view_layout_and_read_only() {
   assert_contains "$out" "docs_conf=ZQ_FIRSTMATE_CONFIGURATION" "Firstmate did not win a docs/ collision"
   assert_contains "$out" "docs_notes=ZQ_PROJECT_NOTES" "a project-only docs/ entry was not presented"
   assert_contains "$out" "mcp_hidden=yes" "the project's .mcp.json was not hidden"
+  assert_contains "$out" "agy_dirs_hidden=yes" "a project agy customization directory was presented, so its hooks would run"
   assert_contains "$out" "local_folded=yes" "the project's CLAUDE.local.md was not folded into AGENTS.md"
   assert_contains "$out" "local_hidden=yes" "the project's CLAUDE.local.md was also presented natively"
   assert_contains "$("$ROOT/bin/fm-view.sh" shadowed "$proj")" "$(printf 'CLAUDE.local.md\tfolded')" \

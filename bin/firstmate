@@ -44,7 +44,9 @@
 #       name. Pi, pi-signed, and omp get their launch-boundary identity marker
 #       (FM_PI_HARNESS / FM_OMP_HARNESS) set for this launch; cursor resolves
 #       its agent CLI as fm-spawn.sh does; codex is launched with
-#       -c project_doc_max_bytes=262144 so the whole contract loads; a claude
+#       -c project_doc_max_bytes=262144 so the whole contract loads; agy has no
+#       such flag and takes no launcher argument, because its session-start
+#       hook (bin/fm-sessionstart-agy.sh) supplies the rest; a claude
 #       launch in either mode sets CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 because its
 #       per-directory auto-memory would be shared across homes launched from
 #       the install root, or with plain sessions in the project. Remaining
@@ -117,13 +119,12 @@ HOME_MARKER=".fm-home"
 
 # The verified harness adapters minus the crew-only ones (AGENTS.md section 4)
 # and minus kimi, which is verified as a crewmate harness but sits outside the
-# primary turn-end guard scope (references/harness/kimi.md), and minus agy,
-# a verified primary whose launch through this launcher is not yet verified;
+# primary turn-end guard scope (references/harness/kimi.md);
 # the launched harness, from --harness or config/primary-harness, is restricted
 # to this list so neither can name an arbitrary binary or a harness with no
 # primary supervision protocol. README's Requirements own the supported primary
 # set.
-VERIFIED_PRIMARY_HARNESSES="claude codex opencode pi pi-signed grok cursor omp"
+VERIFIED_PRIMARY_HARNESSES="claude codex opencode pi pi-signed grok cursor omp agy"
 
 # Codex's project-instruction cap for a launched primary: the default 32 KiB
 # truncates AGENTS.md, so the launcher raises it (docs/configuration.md

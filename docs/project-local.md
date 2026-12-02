@@ -497,7 +497,7 @@ Only the session sees this; your editor, other terminals, workers, and CI keep s
 | `CLAUDE.md` | Firstmate's one-line pointer to `AGENTS.md` |
 | `bin/`, `docs/` | Firstmate's, merged with yours; Firstmate wins a same-named file |
 | `.agents/ .claude/ .codex/ .cursor/ .grok/ .opencode/ .pi/ .omp/` | Firstmate's |
-| `.mcp.json`, `opencode.json`, `opencode.jsonc`, `AGENTS.override.md`, `CLAUDE.local.md` | Hidden (the two instruction files still reach every tool once, folded into `AGENTS.md`) |
+| `.mcp.json`, `opencode.json`, `opencode.jsonc`, `AGENTS.override.md`, `CLAUDE.local.md`, `.agent/`, `_agent/`, `_agents/` | Hidden (the two instruction files still reach every tool once, folded into `AGENTS.md`) |
 | `.firstmate/` | Your home, writable |
 | Everything else | Your real files, read-only |
 
@@ -585,6 +585,7 @@ In install mode it asks once, for the Firstmate clone.
 | Pi, `pi-signed` | Trust this project so its extensions load | Accept once per project |
 | Grok | Trust this folder | Launch with `firstmate --harness grok --trust` once, or use `/hooks-trust` |
 | Cursor Agent CLI | Workspace trust, required for its hooks | Launch with `firstmate --harness cursor --trust` |
+| Antigravity CLI (`agy`) | Trust this folder | Accept once per project |
 | Oh My Pi (`omp`) | Nothing | - |
 | OpenCode | Nothing expected; not yet tested in project mode | - |
 
@@ -627,10 +628,9 @@ Replace the symlink with a real folder, or launch with an explicit `FM_HOME`.
 Plain `init` makes a per-project home at a repository root.
 Use `firstmate init --org` for a folder of repositories.
 
-**`firstmate: harness is not primary-capable: <name> (primary-capable: claude codex opencode pi pi-signed grok cursor omp)`**
+**`firstmate: harness is not primary-capable: <name> (primary-capable: claude codex opencode pi pi-signed grok cursor omp agy)`**
 The name came from `--harness` or `config/primary-harness`, and only those tools can be launched as a first mate through `firstmate`.
 Worker-only tools such as `gemini` and `kimi` are refused here.
-Antigravity CLI (`agy`) is a verified primary that `firstmate` does not launch yet, so start it directly in the Firstmate clone.
 
 **`firstmate: harness not found on PATH: <name>`**
 Install that tool or fix your `PATH`.

@@ -189,6 +189,45 @@ test_launcher_resolution() {
   pass "launcher: FM_HOME win, nested shadowing, global+install fallback, in-repo refusal"
 }
 
+# --- agy primary launch -------------------------------------------------------
+
+# agy needs no launcher flag of its own: --harness and config/primary-harness
+# both exec it from the install root with the caller's args untouched. The
+# project-mode half lives in tests/fm-view.test.sh.
+test_launcher_agy() {
+  local base repo fakebin
+  base=$(new_dir)
+  repo="$base/repo"
+  fm_git_init_commit "$repo"
+  mkdir -p "$base/fakebin" "$repo/.firstmate/config"
+  : > "$repo/.firstmate/.fm-home"
+  fakebin="$base/fakebin"
+  cat > "$fakebin/agy" <<'SH'
+#!/usr/bin/env bash
+{
+  printf 'FM_HOME=%s\nPWD=%s\nARGC=%s\n' "$FM_HOME" "$(pwd -P)" "$#"
+  [ "$#" -eq 0 ] || printf 'ARG=%s\n' "$@"
+} > "$FM_FAKE_HARNESS_OUT"
+SH
+  chmod +x "$fakebin/agy"
+
+  (cd "$repo" && env -u FM_HOME FM_FAKE_HARNESS_OUT="$base/out" PATH="$fakebin:$PATH" \
+    "$ROOT/bin/firstmate" --harness agy --mode install --model some-model --prompt-interactive "two words") \
+    || fail "--harness agy was refused"
+  assert_grep "PWD=$ROOT" "$base/out" "agy did not exec from the install root"
+  assert_grep "FM_HOME=$repo/.firstmate" "$base/out" "agy launched against the wrong home"
+  assert_equals "$(printf 'ARGC=4\nARG=--model\nARG=some-model\nARG=--prompt-interactive\nARG=two words')" \
+    "$(grep '^ARG' "$base/out")" "agy did not receive exactly the caller's arguments"
+
+  printf 'agy\n' > "$repo/.firstmate/config/primary-harness"
+  (cd "$repo" && env -u FM_HOME FM_FAKE_HARNESS_OUT="$base/out2" PATH="$fakebin:$PATH" \
+    "$ROOT/bin/firstmate" --mode install) \
+    || fail "config/primary-harness agy was refused"
+  assert_grep "ARGC=0" "$base/out2" "the launcher added arguments to an agy launch"
+
+  pass "launcher: agy is primary-capable and execs from the install root with the caller's args"
+}
+
 # --- home trust, adapter whitelist, FM_HOME canonicalization -----------------
 
 test_launcher_trust() {
@@ -2194,6 +2233,7 @@ test_registry_whole_names() {
 }
 
 test_launcher_resolution
+test_launcher_agy
 test_launcher_trust
 test_launcher_broken_settings
 test_init

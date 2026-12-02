@@ -53,6 +53,8 @@ Teardown removes nothing agy-specific because the spawn leaves nothing behind.
 Antigravity CLI loads `<workspace>/.agents/hooks.json` for hook lifecycle events, running each command from `.agents/` itself.
 agy 1.4.9 reads every top-level key as a named hook spec (firstmate ships one, `firstmate`), with flat `SessionStart` and `Stop` handler lists and `PreToolUse` grouped under `matcher` and `hooks`; any other top-level key, such as a `version` field, silently disables the whole file (verified live).
 A PreToolUse handler that prints nothing allows the call, while a printed object without a `decision` denies it, so the seatbelts print only on deny.
-SessionStart executes `bin/fm-sessionstart-agy.sh` to inject the session-start digest into model context.
+SessionStart executes `bin/fm-sessionstart-agy.sh` to inject the session-start digest into model context, preceded by whatever part of the workspace `AGENTS.md` lies past agy's 24,000-byte rule-file cap.
+`bin/firstmate --harness agy` launches this primary in both launch modes.
+A message sent while the Stop hook is parked is queued until the park ends; `Escape` ends the park and returns the text to the composer.
 PreToolUse invokes `bin/fm-arm-pretool-check.sh --agy`, `bin/fm-cd-pretool-check.sh --agy`, and `bin/fm-subagent-pretool-check.sh --agy`.
 Stop executes `bin/fm-turnend-guard-agy.sh`; see `../../../../../docs/supervision-protocols/agy.md` for the default synchronous park and opt-in background wake channel.
